@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import os
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -99,6 +100,8 @@ def tune_fit(r: Run, key: str, idx: np.ndarray, y: np.ndarray, stage: str):
 
 
 def run_b2(r: Run, X: pd.DataFrame, y: np.ndarray) -> None:
+    if r.model == "tabfm":
+        r.chunk = r.chunk or v1.TABFM_CHUNK  # one-process TabFM predicts in chunks of 250 rows (bit-identical to one call)
     P = pools(y, r.seed)
     W = {sc: windows(sc, r.seed, y, P, pc_score(X, r.cat_cols), None) for sc in ("none", "cov")}
     zx = z_extrap(X, r.cat_cols, y)
@@ -208,6 +211,8 @@ def main() -> None:
     X, y, cats = load(a.study, a.dataset)
     r = Run(a.model, a.dataset, a.seed, X, cats)
     r.extra = {}
+    if a.model == "tabfm" and os.environ.get("TABFM_ISOLATE") == "1":
+        r.chunk = int(os.environ["TABFM_WORKER_ROWS"])  # rows per worker process
     (run_b2 if a.study == "b2" else run_c)(r, X, y)
     path = save(r, a.study, a.pilot)
     t = pd.DataFrame(r.times)

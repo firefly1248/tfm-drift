@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.metadata
+import os
 import time
 from pathlib import Path
 
@@ -40,6 +41,7 @@ from scripts.drift_windows import (
 )
 
 TFMS = ("tabfm", "tabpfn35", "tabicl")
+TABFM_CHUNK = 250
 BOOSTERS = ("catboost", "lgbm", "xgboost")
 MODELS = (*TFMS, *BOOSTERS, "logreg")
 VERSIONS = {"tabpfn": "9.0.0", "tabicl": "2.1.1", "tabfm": "1.0.1", "catboost": "1.2.10",
@@ -89,10 +91,14 @@ def build(model: str, params: dict, cat_cols: list[str], seed: int):
         return w.CatBoostNativeWrapper(cat_cols=cat_cols, loss_function="Logloss", random_state=seed, verbose=0,
                                        thread_count=THREADS, bootstrap_type="Bernoulli", **params)
     if model == "tabfm":
-        return w.TabFMNativeWrapper(cat_cols=cat_cols, random_state=seed)
+        if os.environ.get("TABFM_ISOLATE") == "1":
+            from scripts.tabfm_isolated import IsolatedTabFM
+            return IsolatedTabFM(cat_cols, seed)
+        return w.TabFMNativeWrapper(cat_cols=cat_cols, random_state=seed, device=os.environ.get("TABFM_DEVICE", "mps"))
     if model == "tabpfn35":
         return w.TabPFNNativeWrapper(cat_cols=cat_cols, model_version="v3.5", random_state=seed)
-    return w.TabICLNativeWrapper(cat_cols=cat_cols, random_state=seed)
+    return w.TabICLNativeWrapper(cat_cols=cat_cols, random_state=seed,
+                                 batch_size=int(os.environ.get("TABICL_BATCH_SIZE", 4)))
 
 
 def frame(model: str, X: pd.DataFrame, cat_cols: list[str]) -> pd.DataFrame:
@@ -132,6 +138,7 @@ class Run:
         self.model, self.dataset, self.seed, self.cat_cols = model, dataset, seed, cat_cols
         self.X = frame(model, X, cat_cols)
         self.params, self.preds, self.rows, self.labels, self.times = {}, {}, {}, {}, []
+        self.chunk = None  # rows per predict_proba call; None predicts all rows in one call
 
     def timed(self, stage: str, fn, rows: int):
         start = time.perf_counter()
@@ -151,7 +158,10 @@ class Run:
         return self.timed(f"fit {stage}", go, len(idx))
 
     def proba(self, stage: str, m, rows: np.ndarray) -> np.ndarray:
-        return self.timed(f"predict {stage}", lambda: m.predict_proba(self.X.iloc[rows])[:, 1].astype(np.float32),
+        step = self.chunk or len(rows)
+        return self.timed(f"predict {stage}",
+                          lambda: np.concatenate([m.predict_proba(self.X.iloc[rows[i:i + step]])
+                                                  for i in range(0, len(rows), step)])[:, 1].astype(np.float32),
                           len(rows))
 
     def store(self, key: tuple, rows: np.ndarray, p: np.ndarray, lab: np.ndarray) -> None:
