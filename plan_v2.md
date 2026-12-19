@@ -282,7 +282,7 @@ Study C's 1,000, 5,000 and 20,000 windows and its control and tilt arms are not 
 - OpenML, TabArena and SDB datasets are public, so pretraining exposure cannot be excluded, and TabArena is also where TFM authors report results and choose checkpoints and defaults (selection exposure). The E1 sensitivity without the TabArena datasets addresses that without removing it.
 - The datasets of the NASA defect family (jm1, kc1, pc3, pc4 where they appear) and of a shared origin are not independent designs.
 - Boosters are tuned on log loss and scored by ROC AUC in E1, E2 and X1; TFMs are not tuned.
-- TabFM runs on MPS and the rest on CPU, so refresh costs compare within a device only, and TabFM has no same-device comparator.
+- TabFM runs on MPS in two modes and on CPU for four files (section 14) and the rest on CPU, so refresh costs compare within a device and mode only, and TabFM has no same-device comparator.
 - The signed-rank tests assume symmetric per-dataset values around the center they test.
 
 ## 13. Decisions
@@ -300,3 +300,17 @@ Fixed in this plan by default and to be confirmed or changed before the pilot st
 7. **Extrapolation reference**: the fit on U replaces truncated control arms (section 6.2), which also removes two of six arms and their cost.
 8. **Floor**: ROC AUC of at least 0.60 for LightGBM on a dataset, with a sensitivity table without the low-signal ones.
 9. **Machine**: another project's job occupies the machine for several hours; the pilot starts after it.
+
+## 14. Amendments
+
+### Run settings, recorded before any v2 result was read
+
+All 1,344 v2 checkpoints existed before this text was written and no v2 analysis had run. The settings below differ from what sections 6 to 10 assume; none changes a hypothesis, a population or a test.
+
+1. **TabICLv2 in Study C runs with `batch_size` 1** (`TABICL_BATCH_SIZE=1`; the wrapper's default is 4), for every Study C pair. At 4 the albert run was killed at about 50 GB of memory and another run took 7 hours at 21 GB. Invariance was checked on Diabetes130US seed 0: the checkpoint at 4 against a rerun at 1, 72 float arrays, largest absolute difference in probabilities 5.0e-06, no array bit-identical (float32 numerics). The other models and Study B2 keep the default.
+2. **TabFM runs in three settings.** MPS driver memory in one process grows to the 30.19 GiB cap while torch's own memory stays near 3 GiB, and only the end of the process returns it, so long TabFM runs fail with out-of-memory.
+   - CPU (`TABFM_DEVICE=cpu`): madelon in Study B2 (seeds 0 to 4) and albert, kick and sf-police-incidents in Study C (seeds 0 to 2), where MPS ran out of memory.
+   - MPS in one process: 87 Study B2 cells (seeds 0 to 2 of every dataset but madelon, in prediction chunks of 250 rows, bit-identical to one call) and 11 Study C cells (one call).
+   - MPS isolated: 73 Study B2 cells (seeds 3 and later) and 7 Study C cells (seed 2 of Diabetes130US, adult, Higgs, MiniBooNE and airlines; seeds 1 and 2 of road-safety). Each block of 1,000 predicted rows runs in a fresh process that refits the model on the same window rows and predicts in pieces of 250 rows (`scripts/tabfm_isolated.py`). Isolated runs are deterministic (two runs of one cell were bit-identical, 48 of 48 arrays) but not bit-equal to a one-process run: on Bank_Customer_Churn seed 0, 35 of 48 prediction arrays equal the one-process checkpoint, the largest absolute difference is 6.3e-03 (mean 1.5e-05), rows and labels are identical.
+   - TabFM times are not comparable across the three settings (isolated cells reload the model for every block), so TabFM refresh costs, Part 0 and section 7.5, are summarized from one-process MPS cells only, and a device-and-mode column accompanies them.
+3. **The runs read SDB from a pinned clone** at b25cf15 (`SDB_ROOT`), so that work in the SDB tree could not enter a run; every checkpoint records that commit. `sdb.py` checks the pin.
