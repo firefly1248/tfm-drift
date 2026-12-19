@@ -1,0 +1,7 @@
+check,count
+checkpoint files missing,0
+cells missing,0
+non-finite probabilities,0
+block rows repeated within an arm,0
+extrapolation share differs from m_x h / 4,0
+U and S0 score different rows,0
