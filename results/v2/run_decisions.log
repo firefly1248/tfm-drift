@@ -1,0 +1,42 @@
+Center-tilt arm: plan_v2.md Amendment 2 written; sha256 of plan_v2.md 556752fbbeb83937baceae5251d53b5cce11ba9ff213387bd548a0bbe592beb4, a copy is in logs/plan_v2_amendment2_556752fb.md.
+Center-tilt arm: gate passed on 29 of 30 datasets (cholera-tz-result fails on block min class 11); family T runs on the 29.
+Center-tilt arm: two queues, one for TabFM and one for the other six models; seeds 0 to 2 of every dataset first, then later seeds, seed by seed.
+Analysis of Parts A and B: the 23-dataset X family, the sign-aware reading, the plan-9 leakage counts and the exploratory companions were rebuilt from existing checkpoints; family T analysis code (scripts/drift_family_t_v2.py) tested on a synthetic layout and waits for the b2_tiltc checkpoints; a dataset enters family T with at least 3 common complete seeds of both arms (the plan names no minimum); power_t.csv models seed noise as 0.0043 at 5 seeds scaling with 5 / seeds.
+Center-tilt arm: one-process TabFM rescores of the stored control T1 differ from the stored scores by up to 1.7e-3 (coil2000_insurance_policies seed 0) and 5.5e-4 (Marketing_Campaign seed 0), above the 1e-5 expected; the other models are within 1e-5. Recorded as a note on the TabFM cells; these differences are far below the margins.
+Center-tilt arm: finished with 1120 checkpoints (160 TabFM pairs, 960 for the other six models) and no failed run; 35 checkpoints of cholera-tz-result are absent because the dataset fails the gate; family T ran on 29 datasets.
+A1: done. X1 and X2 run on the 23 E+X datasets; the 30-dataset table is kept as x_family_30_not_planned.csv; X1 +0.0013 (p 0.445), X2 -0.0079 (p 0.0415, Holm 0.083).
+A2: done. e_companions.csv holds the log loss family changes, the counts, the median absolute changes and the rose and fell counts.
+A3: done. e_family.csv has family_move_tfm, family_move_booster, drift_state and reading; E1 to E3 read "equivalent, drift too weak to test robustness", E1t reads "equivalent, drift strong enough".
+A4: done. The plan-9 leakage counts are in checks_b2.csv and checks_c.csv, all zero.
+A5: done. The analysis was rerun with two workers and every dependent table regenerated.
+B1: done. Direction split of X1 and X2 in x_companions.csv.
+B2: done. X1 and X2 at T1 to T4 in x_companions.csv.
+B3: done. X2_star with the plan, proxy and oracle intercepts at T3 and T4, by direction.
+B4: done. The extrapolation-share split of the 23 datasets; the arm's own share is below 5 percent on 8 datasets and the arm minus control share on 11.
+B5: done. X2 sensitivities, leave-one-out for X2, C0 and C3 in x_companions.csv.
+B6: done. Per-model X rows in model_tables.csv and the family change from U to B1x in x_tost.csv.
+B7: done. The S1 and S1r quantities of the X arms in refit_contrasts.csv.
+B8: changed. Each TFM against the booster family mean is in model_tables.csv; the best-against-best row was cut.
+B9: done. seed_noise.csv.
+B10: done. post_hoc_e1.csv, labeled post hoc.
+B11: done. real_streams.csv and real_streams_summary.csv reproduce 5 of 7 and 7 of 7 in ROC AUC and 5 of 7 and 2 of 7 in log loss.
+B12: done. refresh_cost_v2.csv with device and mode kept apart; TabFM only from one-process MPS cells.
+B13: changed. Window-size estimates in window_size.csv; the sign test was cut.
+B14: done. E2 and the X refit contrast with S1r in refit_contrasts.csv.
+B15: done. prior_shift.csv for the up and down arms; the tiltc row is in t_companions.csv (median ratio 0.967).
+B16: done. metric_check.csv: the control lead in log loss is negative on 30 of 30 B2 datasets and on 7, 8 and 9 of 9 Study C datasets.
+B17: done. x_tost.csv: no equivalence shown for X1 (Holm 0.300) and X2 (0.343).
+B18: done. calibration_tables.csv, with the recalibrated E3t in t_companions.csv.
+B19: done. tabfm_sensitivity.csv for E and X; for T the per-model rows of t_companions.csv.
+C1: done. tiltc_blocks in drift_windows_v2.py with the v1 block size and the target mean z^2 of 0.875, 0.75, 0.625, 0.5.
+C2: done. gate_tiltc.csv passes 29 of 30 datasets.
+C3: done. Seven models, S0 only, parameters read from the stored B1 checkpoint; the sanity rescore differs from the stored control scores by more than 1e-5 on 18 TabFM runs of seeds 0 to 2 (largest 0.0053), listed in checks_b2_tiltc.csv.
+C4: done. t_family.csv, t_companions.csv and t_by_dataset.csv; E1t +0.0016 (Holm 0.0008), E3t +0.0001 (Holm 2.6e-8).
+C5: not used. No scope cut was applied; every seed of every gated dataset was run.
+D1: done. The v2 section of README.md.
+D2: done. Five figures in results/v2/figures.
+D3: not done. pack_runs_v2.py and the cost figure.
+B19: changed. t_companions.csv now has E1t and E3t without TabFM (E1t +0.0014, TOST p 0.0008), the family ROC AUC changes by block, and the change of each of the seven models from control to the center tilt.
+C3: changed. sanity_b2_tiltc.csv lists the rescore difference of every center-tilt run: 38 of 160 TabFM runs differ by more than 1e-5 (18 of 87 on seeds 0 to 2, 20 of 73 on isolated seeds 3 to 9, largest 0.0053), no other model does; the cause is not established.
+B13: changed. x_companions.csv now has C0 and C3 with all three TFMs (C0 +0.0065, one-sided p 0.037) and the count of datasets with a negative C3.
+D1: done. The v2 section of README.md was revised after the final checks: the reading of E1t states that its drift label follows the point-estimate rule and that all seven models fall, and the Study C family, the X2 directions, the cost summary and the check flags are stated as the tables show them.

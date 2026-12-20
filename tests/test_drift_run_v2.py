@@ -95,3 +95,15 @@ def test_free_empties_the_mps_cache_for_tfms_only(monkeypatch):
     for model in ("tabfm", "tabpfn35", "tabicl"):
         v2.free(model)
     assert len(calls) == 3
+
+
+def test_every_study_label_has_a_population_and_an_unknown_one_fails():
+    import pytest
+
+    from scripts.drift_run_v2 import POPULATION, population
+
+    assert set(population("b2").name) == set(population("b2_tiltc").name)
+    assert set(population("c").name) != set(population("b2").name)
+    assert set(POPULATION) == {"b2", "b2_tiltc", "c"}
+    with pytest.raises(KeyError):
+        population("tilt2")

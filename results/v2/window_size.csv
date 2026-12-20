@@ -1,0 +1,15 @@
+item,n,est,lo,hi,p,label,note
+"C1: tilt effect on the lead, 20,000 minus 1,000 rows",9,0.00158306573244145,-0.0010279038371860498,0.00704252046498285,0.25,exploratory,
+"C2: X1 at 20,000 minus 1,000 rows",9,0.0011895471471083004,-0.0037662636979392,0.009291322491385751,0.5703125,exploratory,
+"tilt effect on the lead at 20,000 rows",9,0.00137832445382345,-0.0008563310554385999,0.0037666455748943998,0.1640625,exploratory,
+"C0 in log loss (control lead at 20,000 rows)",9,-0.011794466998535147,-0.02449939754476943,-0.001120538035999874,0.00390625,exploratory,
+"C3 in log loss (20,000 minus 1,000 rows)",9,5.948111620523999e-05,-0.0019855850660749352,0.002331868430431705,1.0,exploratory,
+"C3 in ROC AUC, Diabetes130US",1,-0.0040533133037669,,,,exploratory,
+"C3 in ROC AUC, Higgs",1,-0.0097596286469879,,,,exploratory,
+"C3 in ROC AUC, MiniBooNE",1,-0.0033245486385391,,,,exploratory,
+"C3 in ROC AUC, adult",1,-0.001447621836745,,,,exploratory,
+"C3 in ROC AUC, airlines",1,-0.0006905394706854,,,,exploratory,
+"C3 in ROC AUC, albert",1,-0.0004486350913144,,,,exploratory,
+"C3 in ROC AUC, kick",1,-0.0059823812514245,,,,exploratory,
+"C3 in ROC AUC, road-safety",1,-0.0068101240627914,,,,exploratory,
+"C3 in ROC AUC, sf-police-incidents",1,0.0134438274083346,,,,exploratory,opposite sign to the typical change

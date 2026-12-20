@@ -1,0 +1,3 @@
+test,between_dataset_sd,rms_seed_se,implied_heterogeneity_sd,outside_margin,outside_margin_and_over_2_se,n,label
+E1,0.004571045614060825,0.004332098652706167,0.001458553827956347,9,1,30,exploratory
+E3,0.005582336750753575,0.004926019057474191,0.0026261797052401165,2,0,30,exploratory

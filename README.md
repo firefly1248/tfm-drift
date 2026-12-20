@@ -93,6 +93,92 @@ First-public dates of the Study A datasets (plan 4.1; sources and confidence in 
 | nycflights | 2014-07-22 |
 | bank-full | 2012-02-13 |
 
+## v2
+
+[plan_v2.md](plan_v2.md) adds a second study on more datasets: B2 (30 datasets, training windows of about 200 to 2,000 rows, 5 or 10 seeds) with a covariate tilt toward high z^2 (family E), an extrapolation arm (family X, 23 datasets) and a center tilt toward low z^2 (family T, 29 datasets), and Study C (9 datasets, windows of 1,000, 5,000 and 20,000 rows). Amendment 2 at the end of plan section 14 adds family T and the sign-aware reading.
+
+Every number below is in `results/v2/*.csv`. Pipeline: `scripts/drift_queue_v2.py` (runs), `drift_gate_tiltc.py`, `drift_analysis_v2.py`, `drift_companions_v2.py`, `drift_family_t_v2.py`, `drift_power_v2.py`, `drift_real_cost_v2.py`, `drift_figures_v2.py`. The v2 checkpoints are not released; the tests can be re-derived from the `scores_*.csv` tables.
+
+### In short
+
+- Family E (tilt toward high z^2): equivalence within the margins, but the drift was too weak to test robustness. The tilt made the task easier: family ROC AUC rose by 0.0032 for the TFMs and by 0.0041 for the boosters, both below the margin 0.005.
+- Family T (center tilt, 29 datasets): the typical change of the ROC AUC lead is within 0.005 (E1t +0.0016, equivalent). By the pre-set rule the drift counts as strong enough, since both families' point estimates of the fall (-0.0062, -0.0077) pass the margin, but the intervals reach inside it and every model falls, logistic regression most (see Readings). Log loss does not move (E3t reads drift too weak).
+- Family X (extrapolation, 23 datasets): X1 is not rejected (+0.0013, interval -0.0026 to +0.0086) and the interval is too wide to show equivalence at 0.005. X2 is -0.0079, in the TFMs' favor (p 0.042, Holm 0.083, not rejected). X is the arm that degrades both families.
+- Study C: the TFM lead in ROC AUC at 20,000 rows is positive (C0 +0.0105, Holm 0.008), for TabPFN-3.5 and TabICLv2; the lead is smaller than at 1,000 rows on 8 of 9 datasets (C3 -0.0033, not rejected).
+
+### Tests
+
+| test | n | margin | estimate | interval | level | Holm p | reading |
+|---|---|---|---|---|---|---|---|
+| E1 ROC AUC lead at T4, tilt minus control | 30 | 0.005 | -0.0002 | -0.0017 to 0.0013 | 95 % | < 0.0001 | equivalent, drift too weak to test robustness |
+| E2 refit gain lead, ROC AUC | 30 | 0.005 | -0.0010 | -0.0022 to 0.0003 | 90 % | < 0.0001 | equivalent, drift too weak to test robustness |
+| E3 log loss lead at T4 | 30 | 0.009 | -0.00003 | -0.0030 to 0.0015 | 96.7 % | < 0.0001 | equivalent, drift too weak to test robustness |
+| E1t ROC AUC lead at T4, center tilt minus control | 29 | 0.005 | 0.0016 | 0.0001 to 0.0031 | 90 % | 0.0008 | equivalent, drift strong enough |
+| E3t log loss lead at T4, center tilt minus control | 29 | 0.009 | 0.0001 | -0.0013 to 0.0013 | 95 % | < 0.0001 | equivalent, drift too weak to test robustness |
+
+| test | n | estimate | 95 % interval | p | Holm p | reading |
+|---|---|---|---|---|---|---|
+| X1 ROC AUC lead, fit on B1x minus fit on U | 23 | 0.0013 | -0.0026 to 0.0086 | 0.445 | 0.445 | not rejected |
+| X2 log loss lead | 23 | -0.0079 | -0.0203 to -0.0004 | 0.042 | 0.083 | not rejected |
+| C0 control lead in ROC AUC at 20,000 rows | 9 | 0.0105 | 0.0040 to 0.0171 | 0.0039 | 0.0078 | lead above zero |
+| C3 lead at 20,000 minus 1,000 rows | 9 | -0.0033 | -0.0065 to 0.0047 | 0.129 | 0.129 | not rejected |
+
+E1 to E3, E1t and E3t are equivalence tests (two one-sided signed-rank tests); each interval is taken at the level its Holm step uses. X1, X2 and C3 are two-sided signed-rank tests; C0 is one-sided (is the lead above zero), and its p is the one-sided value. A positive ROC AUC lead favors the TFMs; a positive log loss lead means the TFMs are worse, so X2 = -0.0079 favors them. Study C's TFM family is TabPFN-3.5 and TabICLv2, because TabFM sees at most 5,000 rows of context. With TabFM added, C0 is +0.0065 (-0.0002 to 0.0150, one-sided p 0.037, 7 of 9 datasets positive; `x_companions.csv`).
+
+![Estimates and intervals of the tests](results/v2/figures/fig1_estimates.png)
+
+The log loss panel is flipped (right favors the TFMs), so X2 is drawn at +0.0079. The intervals have the levels above, and the margin band is drawn for every row that has a margin.
+
+More figures: [fig2_window_size.png](results/v2/figures/fig2_window_size.png), [fig3_extrapolation.png](results/v2/figures/fig3_extrapolation.png), [fig4_family_changes.png](results/v2/figures/fig4_family_changes.png), [fig5_e1_per_dataset.png](results/v2/figures/fig5_e1_per_dataset.png).
+
+### Readings
+
+- E1 to E3 cannot be read as robustness to covariate drift: a family's own change must exceed the margin, and the tilt moved ROC AUC by +0.0032 (TFMs) and +0.0041 (boosters), making the task easier on 20 and 19 of 30 datasets (`e_companions.csv`). E2 is weak evidence: the refit gain under the tilt is -0.0008 for the TFMs and +0.0006 for the boosters, against a margin of 0.005.
+- The between-dataset standard deviation of E1 is 0.0046 against 0.0043 for the root mean square seed standard error, so most of the spread between datasets is seed noise; 1 of the 9 datasets outside the margin is more than 2 standard errors from zero (`seed_noise.csv`).
+- E1t. Under the center tilt the family ROC AUC falls by 0.0062 (TFMs, interval -0.0110 to -0.0012) and 0.0077 (boosters, -0.0142 to -0.0017). The label "drift strong enough" follows the pre-set rule, which compares the point estimate with the margin. The intervals reach inside the margin, 12 (TFMs) and 16 (boosters) of 29 datasets fall by more than 0.005 on their own, and the fall is not monotone over T1 to T4 (TFMs -0.0014, -0.0027, -0.0016, -0.0062).
+- The fall is not specific to a family. All seven models lose ROC AUC, from -0.0058 (TabFM) to -0.0098 (logistic regression), while log loss moves by at most 0.0018 for any model. Family T has no reference fit, so the block cannot be told from a harder block. E1t shows that the lead is the same on these central rows, not that either family withstood a harmful shift (`t_companions.csv`).
+- The lead change itself is +0.0016 (two-sided 95 % interval -0.0002 to 0.0034, p 0.062), about a fifth of the boosters' fall. 9 of 29 datasets lie outside the margin. Without TabFM it is +0.0014 (TOST p 0.0008, equivalent). Per model: TabFM +0.0021 (0.0002 to 0.0040), TabPFN-3.5 +0.0016 and TabICLv2 +0.0011 (intervals include zero). On the same 29 datasets and seeds the committed tilt gives E1 -0.0003.
+- X is the arm that degrades: B1x against U lowers ROC AUC by 0.018 for the TFMs and 0.022 for the boosters and raises log loss by 0.043 and 0.051 (`x_tost.csv`). The TOST at the E margins shows no equivalence (X1 Holm 0.30, X2 0.34): X1's interval is wider than its margin band and X2's estimate sits near its margin.
+- X2 is negative in both directions (up -0.0102, interval -0.0259 to 0.0016; down -0.0015). Leaving one dataset out moves p from 0.011 (madelon) to 0.074 (MiniBooNE, or hazelnut-spread-contaminant-detection), with the estimate near -0.007. Without TabFM X2 is -0.0101 (p 0.011).
+- X2 includes a prior shift in training, since B1x's class mix differs from U's. After recalibrating the intercept on the fit's own earlier blocks, X2 at T4 is -0.0020 (plan version, p 0.20), -0.0016 (proxy) and -0.0007 (oracle intercept). At T3 the values are -0.0068 before and -0.0034 after the plan recalibration. Above the median extrapolation share (11 datasets) X2 is -0.0211 (p 0.014) and -0.0038 after recalibration (p 0.019); at or below it, -0.0045 and +0.0004 (`x_companions.csv`).
+- Study C at 20,000 rows: TabPFN-3.5 +0.0163 (interval 0.0056 to 0.0254), TabICLv2 +0.0038 (-0.0007 to 0.0093), TabFM +0.0028 (-0.0157 to 0.0146). From 1,000 to 20,000 rows the lead changes by -0.0009 for TabPFN-3.5, -0.0053 for TabICLv2 and -0.0069 for TabFM (`model_tables.csv`). Without sf-police-incidents, the only dataset where it grows, C3 has p 0.0078.
+- Log loss: the control lead is negative on 30 of 30 B2 datasets (TFMs better, -0.0175) and on 7, 8 and 9 of 9 Study C datasets at 1,000, 5,000 and 20,000 rows (`metric_check.csv`). The boosters were tuned on log loss and the TFMs run on their defaults, so the tuning favors the boosters. On the seven real streams under S0 the TFMs have the worse log loss on 5 (`real_streams_summary.csv`).
+- Real streams (v1 Study A): the lead in ROC AUC is positive on 5 of 7 under S0 and 7 of 7 under S1; the TFMs have the worse log loss on 5 of 7 under S0 and 2 of 7 under S1.
+
+### Cost of a refit
+
+Median over datasets, B2 windows of 1,000 to 2,499 rows (20 datasets), in seconds per refit and per 1,000 rows predicted. Each row is one device and mode (`refresh_cost_v2.csv`); window size and strategy are never mixed.
+
+| model | device and mode | fit | tuning | predict per 1,000 rows |
+|---|---|---|---|---|
+| CatBoost, fixed parameters | cpu | 0.26 | 0 | 0.0014 |
+| CatBoost, re-tuned | cpu | 0.26 | 24.6 | 0.0015 |
+| LightGBM, fixed parameters | cpu | 0.21 | 0 | 0.0058 |
+| LightGBM, re-tuned | cpu | 0.20 | 26.0 | 0.0055 |
+| XGBoost, fixed parameters | cpu | 0.12 | 0 | 0.0026 |
+| XGBoost, re-tuned | cpu | 0.12 | 14.2 | 0.0023 |
+| TabICLv2 | cpu | 0.13 | 0 | 3.3 |
+| TabPFN-3.5 | cpu | 0.45 | 0 | 4.6 |
+| TabFM | mps, one process | 0.03 | 0 | 16.2 |
+
+On CPU a fit takes 0.1 to 0.5 s for boosters and TFMs alike; re-tuning a booster adds 14 to 26 s, and scoring 1,000 rows takes 3 to 5 s for TabICLv2 and TabPFN-3.5 and milliseconds for a booster. TabFM runs on another device and is not comparable. At 20,000 rows (9 datasets) re-tuning adds 132 to 546 s per booster, and scoring 1,000 rows takes 12.9 s (TabPFN-3.5) and 21.4 s (TabICLv2) on CPU; Study C boosters search up to 2,000 trees and TabICLv2 ran at batch size 1. The machine was shared and checkpoint times carry no clock stamps.
+
+### Checks
+
+The leakage counts are zero in B2, Study C and the center-tilt arm. Flagged and read: 43 cells with one distinct score in B2 (42 boosters on the extrapolation arms of kc1, equine-sinonasal-primary and cholera-tz-result, and one logistic regression cell on madelon); 27, 15 and 2 single-seed cells near the AP floor in B2, Study C and the center-tilt arm; 3 center-tilt datasets with a mean prevalence above 0.51 (hazelnut-spread-contaminant-detection, madelon, jasmine), where label 1 is no longer the minority; 35 absent center-tilt checkpoints, all of cholera-tz-result (fails the gate, block minimum class 11).
+
+TabFM's rescore of the stored control blocks differs from the stored scores by more than 1e-5 on 38 of 160 runs: 18 of 87 on seeds 0 to 2 (largest 0.0053 in a probability) and 20 of 73 in the isolated processes of seeds 3 to 9 (tolerance 1e-2), the other six models on none (`sanity_b2_tiltc.csv`). The cause is not established. E1t without TabFM is +0.0014 and stays equivalent.
+
+### Limits
+
+- Concept drift is not tested in v2. A tilt at 20,000-row windows is not tested under the equivalence design (Amendment 2, item 8); Study C's committed tilt at 20,000 rows is an estimate only (+0.0014, interval -0.0009 to 0.0038; `window_size.csv`).
+- Six of the nine Study C datasets are also in family E. The datasets are public, so pretraining exposure is not excluded (E1 without TabArena: p 0.0021, without reserve datasets 0.00015; E1t without TabArena: n 14, TOST p 0.148; `e_companions.csv`, `t_companions.csv`).
+- Family T was designed after the family E results were read. Its direction was chosen from the stored control scores (the low z^2 half is the harder one); no score of the new arm was seen. It is a fourth Holm family, so the chance of at least one false rejection across the four is at most 0.20 (Bonferroni bound). Study C is in the plan committed before any fit.
+- The plan's X population is the 23 E+X datasets. A table on all 30 datasets, where X2 read Holm 0.035, is kept as `x_family_30_not_planned.csv`.
+- Prior shift. The T4 prevalence ratio against the control has median 1.32 (xup), 0.67 (xdown), 1.02 (committed tilt) and 0.97 (center tilt; range 0.68 to 1.17) (`prior_shift.csv`).
+- The checkpoint carries the hash of the plan text it ran under, which shows the text the fit used, not when it was written.
+- TabPFN-3.5 and TabFM weights are non-commercial (see Licenses); the predictions in the v2 checkpoints and every number derived from them fall under those licenses.
+
 ## Licenses
 
 - Code: GPL-3.0, see `LICENSE`. This is the license of SmallDataBenchmarks, whose code this project imports at run time.

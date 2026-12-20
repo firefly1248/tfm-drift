@@ -1,0 +1,4 @@
+test,n,margin,est,lo,hi,ci_level,tost_p,holm_p,verdict,family_move_tfm,family_move_booster,drift_state,reading,dataset,note
+E1t,29.0,0.005,0.0016371266601080126,0.00012030924078282323,0.0030553703044718383,0.9,0.0008331649005413055,0.0008331649005413055,equivalent,-0.006158936987215258,-0.007703842541170902,degrading,"equivalent, drift strong enough",,
+E3t,29.0,0.009,6.546839756402592e-05,-0.0013054346807592626,0.0012694512741624753,0.95,1.30385160446167e-08,2.60770320892334e-08,equivalent,0.0012004867132598962,0.0008569212738392396,weak,"equivalent, drift too weak to test robustness",,
+dropped dataset,,,,,,,,,,,,,,cholera-tz-result,gate: block min class 11

@@ -1,0 +1,6 @@
+item,n,est,lo,hi,note,label,p
+"T4 prevalence ratio, xup against control",23,1.316479189351263,0.8850778726612677,2.1395866070280904,median | min | max,exploratory,
+Spearman of the up arm's prevalence shift (arm minus control) and X2_up,23,-0.17885375494071146,,,,exploratory,0.41419492882139053
+"T4 prevalence ratio, xdown against control",23,0.6664787277797851,0.12105911641837715,1.0439609102824687,median | min | max,exploratory,
+"T4 prevalence ratio, cov against control",30,1.0229057315399304,0.8378378378378377,1.3636363636363644,median | min | max,exploratory,
+"T4 prevalence ratio, tiltc against control",29,0.9666339548577035,0.6830357142857144,1.1672297297297296,median | min | max,exploratory,

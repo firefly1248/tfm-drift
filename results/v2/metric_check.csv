@@ -1,0 +1,5 @@
+item,n,est,lo,hi,p,label,note
+"Study B2 control lead in log loss at T4, S0",30,-0.017490273497627717,-0.026738949109982264,-0.011612958568570253,1.862645149230957e-09,exploratory,TFM better on 30 of 30
+"Study C control lead in log loss at 1000 rows, T4, S0",9,-0.013067058358393821,-0.02677470470901433,-0.0003240009740280714,0.02734375,exploratory,TFM better on 7 of 9
+"Study C control lead in log loss at 5000 rows, T4, S0",9,-0.012607026122592777,-0.028383428002037553,-0.002016974511295677,0.0078125,exploratory,TFM better on 8 of 9
+"Study C control lead in log loss at 20000 rows, T4, S0",9,-0.011794466998535147,-0.02449939754476943,-0.001120538035999874,0.00390625,exploratory,TFM better on 9 of 9

@@ -18,12 +18,16 @@ from scripts.drift_windows import (
     minority_is_one,
     pc_score,
     pools,
+    tilt,
     verdicts,
+    weights,
     windows,
 )
 
 Q = {"up": 0.6, "down": 0.4}   # B1x holds z at or below the 0.6 quantile (up) or at or above the 0.4 quantile (down)
 MX_SHARE = 0.8                 # the extrapolation block holds this share of the scarcest pool region
+TILTC_SHIFT = 0.5              # the center tilt lowers the mean of z^2 at T4 from 1 to 1 - TILTC_SHIFT
+TILTC_STREAM = 61              # random stream [seed, 61]; v1 and v2 use [seed, 0..6], 20, 21, 30..32, 40..42, 100
 WINDOWS_C = (1_000, 5_000, 20_000)
 LEVELS_C = 20                  # Study C: categorical levels beyond the 20 most frequent share one column
 
@@ -230,3 +234,36 @@ def verdict_c(g: pd.DataFrame) -> str:
         fails.append(f"window min class {low}")
     return "; ".join(fails) or "pass"
 
+
+
+def tiltc_blocks(y: np.ndarray, P: list[np.ndarray], z: np.ndarray, seed: int) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Test blocks T1..T4 of the center tilt as (row indices, labels): v1's covariate-arm draw (half of the pool of
+    each block, Efraimidis-Spirakis keys) with the target mean of z^2 at T_h lowered to 1 - TILTC_SHIFT * h / 4."""
+    rng = np.random.default_rng([seed, TILTC_STREAM])
+    blocks = []
+    for h, frac in enumerate(FRACS, start=1):
+        pool = P[h]
+        m = len(pool) // 2
+        v = z[pool] ** 2
+        keys = np.log(rng.random(len(pool))) / weights(v, tilt(v, m, 1 - TILTC_SHIFT * frac))
+        idx = pool[np.argpartition(-keys, m)[:m]]
+        blocks.append((idx, y[idx].copy()))
+    return blocks
+
+
+def gate_tiltc(name: str, X: pd.DataFrame, y: np.ndarray, cat_cols: list[str], seed_range: range) -> dict:
+    """Model-free gate of the center tilt: the seed mean of the realized T4 mean of z^2 within 0.1 of its target and
+    at least MIN_MINORITY rows of the smaller class in every block of every seed."""
+    y = minority_is_one(y)
+    z = pc_score(X, cat_cols)
+    t4, small = [], []
+    for seed in seed_range:
+        blocks = tiltc_blocks(y, pools(y, seed), z, seed)
+        t4.append((z[blocks[3][0]] ** 2).mean())
+        small += [small_class(lab) for _, lab in blocks]
+    fails = []
+    if abs(np.mean(t4) - (1 - TILTC_SHIFT)) > 0.1:
+        fails.append(f"T4 mean z^2 {np.mean(t4):.3f}")
+    if min(small) < MIN_MINORITY:
+        fails.append(f"block min class {min(small)}")
+    return dict(dataset=name, t4_mean_z2=float(np.mean(t4)), min_class=min(small), verdict="; ".join(fails) or "pass")

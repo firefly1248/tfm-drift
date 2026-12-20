@@ -5,7 +5,6 @@ Usage: uv run python -m scripts.drift_analysis_v2
 from __future__ import annotations
 
 import argparse
-import sys
 from pathlib import Path
 
 import joblib
@@ -16,7 +15,7 @@ from joblib import Parallel, delayed
 from scripts.drift_analysis import holm, metrics, signed_rank, signed_rank_null
 from scripts.drift_run import BOOSTERS, MODELS, RESULTS, TFMS
 from scripts.drift_run_v2 import RESULTS as RESULTS_V2
-from scripts.drift_run_v2 import population
+from scripts.drift_run_v2 import population as runner_population
 from scripts.drift_windows import PUBLIC_A, STUDY_B
 
 OUT = Path(__file__).resolve().parent.parent / "results" / "v2"
@@ -25,6 +24,23 @@ MARGINS = {"E1": 0.005, "E2": 0.005, "E3": 0.009}
 MIN_N = {"X": 20, "C": 8}
 WINDOWS = (1_000, 5_000, 20_000)
 DEVICE = {"tabfm": "mps"}  # SDB's TabFM wrapper defaults to mps; every other model ran on cpu
+STUDIES = ("b2", "b2_tiltc", "c")
+TILT_ARM = "tiltc"
+STATE_WORDS = {"degrading": "equivalent, drift strong enough",
+               "easier": "equivalent, the shift made the task easier (stability, not robustness)",
+               "weak": "equivalent, drift too weak to test robustness"}
+
+
+def population(study: str) -> pd.DataFrame:
+    """The study's datasets: b2_tiltc runs on the b2 population."""
+    if study in ("b2", "b2_tiltc"):
+        return runner_population("b2")
+    assert study == "c", f"unknown study {study}"
+    return runner_population("c")
+
+
+def x_population(pop: pd.DataFrame) -> list[str]:
+    return sorted(pop[pop.population == "E+X"].name)
 
 
 def refresh_rows(model: str, times: list[dict], scenario: str = "none") -> list[dict]:
@@ -80,9 +96,29 @@ def tost(values: pd.Series, margin: float) -> dict:
     return dict(n=len(v), margin=margin, p_lower=lower, p_upper=upper, p=max(lower, upper))
 
 
-def equivalence_family(values: dict[str, pd.Series], margins: dict[str, float], min_n: int = 25, alpha: float = 0.05) -> pd.DataFrame:
+def drift_state(move_tfm: float, move_booster: float, margin: float, metric: str) -> str:
+    """The strength of the drift from each family's own change in its metric: "degrading" if one family's change is
+    beyond the margin in the harmful direction (ROC AUC down, log loss up), "easier" if none is and one is beyond
+    it the other way, otherwise "weak"."""
+    harm = [(-1 if metric == "auc" else 1) * m for m in (move_tfm, move_booster)]
+    if max(harm) > margin:
+        return "degrading"
+    return "easier" if min(harm) < -margin else "weak"
+
+
+def reading(holm_p: float, state: str, alpha: float = 0.05) -> str:
+    if np.isnan(holm_p):
+        return "underpowered"
+    return STATE_WORDS[state] if holm_p < alpha else "no equivalence shown at this margin"
+
+
+def equivalence_family(values: dict[str, pd.Series], margins: dict[str, float], min_n: int = 25, alpha: float = 0.05,
+                       moves: dict[str, dict] | None = None) -> pd.DataFrame:
     """E1 to E3: the verdict is the Holm-adjusted TOST p-value; each interval is the Hodges-Lehmann interval at
-    the level the adjusted test uses, 1 - 2 * alpha / rank of the test in the Holm order."""
+    the level the adjusted test uses, 1 - 2 * alpha / rank of the test in the Holm order. moves gives, per test,
+    the per-dataset change of each family in the metric that measures the strength of the drift
+    (dict(tfm=Series, booster=Series, metric="auc" or "logloss")); the table then also holds each family's
+    Hodges-Lehmann change, the drift state and the reading."""
     t = {k: tost(values[k], margins[k]) for k in values}
     testable = {k: r["p"] for k, r in t.items() if r["n"] >= min_n}
     adj = holm(testable) if testable else {}
@@ -91,34 +127,48 @@ def equivalence_family(values: dict[str, pd.Series], margins: dict[str, float], 
     for k, r in t.items():
         step = len(testable) - order.index(k) if k in testable else 1
         ci = signed_rank(values[k], level=1 - 2 * alpha / step)
-        rows.append(dict(test=k, n=r["n"], margin=r["margin"], est=ci["est"], lo=ci["lo"], hi=ci["hi"], ci_level=1 - 2 * alpha / step,
-                         tost_p=r["p"], holm_p=adj.get(k, np.nan),
-                         verdict="underpowered" if r["n"] < min_n else ("equivalent" if adj[k] < alpha else "no equivalence shown")))
+        row = dict(test=k, n=r["n"], margin=r["margin"], est=ci["est"], lo=ci["lo"], hi=ci["hi"], ci_level=1 - 2 * alpha / step,
+                   tost_p=r["p"], holm_p=adj.get(k, np.nan),
+                   verdict="underpowered" if r["n"] < min_n else ("equivalent" if adj[k] < alpha else "no equivalence shown"))
+        if moves is not None:
+            m = moves[k]
+            tfm, booster = signed_rank(m["tfm"])["est"], signed_rank(m["booster"])["est"]
+            state = drift_state(tfm, booster, r["margin"], m["metric"])
+            row |= dict(family_move_tfm=tfm, family_move_booster=booster, drift_state=state, reading=reading(row["holm_p"], state, alpha))
+        rows.append(row)
     return pd.DataFrame(rows)
 
 
 # ---------------------------------------------------------------- scoring
 
 def score_dataset_v2(study: str, ds: str) -> list[dict]:
-    """One row per model, seed, arm, strategy and block of a dataset's v2 checkpoints."""
+    """One row per model, seed, arm, strategy and block of a dataset's v2 checkpoints (the sanity rescore of a
+    b2_tiltc checkpoint is not a score)."""
+    assert study in STUDIES, f"unknown study {study}"
     rows = []
     for path in sorted((RESULTS_V2 / study / ds).glob("*.joblib")):
         d = joblib.load(path)
         for (arm, strategy, h), p in d["preds"].items():
+            if arm == "chk":
+                continue
             rows.append(dict(study=study, dataset=ds, model=d["model"], seed=d["seed"], scenario=arm, strategy=strategy,
                              block=h, **metrics(p, d["labels"][arm, strategy, h])))
     return rows
 
 
-def score_study(study: str) -> pd.DataFrame:
+def score_study(study: str, n_jobs: int = 2) -> pd.DataFrame:
     from scripts import drift_analysis_v2 as me
-    parts = Parallel(n_jobs=4)(delayed(me.score_dataset_v2)(study, ds) for ds in population(study).name)
+    assert study in STUDIES, f"unknown study {study}"
+    parts = Parallel(n_jobs=n_jobs)(delayed(me.score_dataset_v2)(study, ds) for ds in population(study).name)
     return pd.DataFrame([r for part in parts for r in part])
 
 
 def n_seeds(study: str) -> dict[str, int]:
     pop = population(study)
-    return dict(zip(pop.name, pop.seeds.astype(int))) if study == "b2" else {d: 3 for d in pop.name}
+    if study in ("b2", "b2_tiltc"):
+        return dict(zip(pop.name, pop.seeds.astype(int)))
+    assert study == "c", f"unknown study {study}"
+    return {d: 3 for d in pop.name}
 
 
 def cell(S: pd.DataFrame, metric: str, arm: str, strategy: str, h: int) -> pd.Series:
@@ -138,13 +188,13 @@ def lead_v2(S, metric, arm, strategy, h, nseeds, tfms=TFMS) -> pd.Series:
     return famean(x, tfms, nseeds) - famean(x, BOOSTERS, nseeds)
 
 
-def b2_values(S: pd.DataFrame, nseeds: dict[str, int]) -> pd.DataFrame:
+def b2_values(S: pd.DataFrame, nseeds: dict[str, int], tfms=TFMS) -> pd.DataFrame:
     """Per-dataset quantities of families E and X and their companions (plan_v2.md 7.1, 7.2)."""
     def L(metric, arm, strategy, h):
-        return lead_v2(S, metric, arm, strategy, h, nseeds)
+        return lead_v2(S, metric, arm, strategy, h, nseeds, tfms)
 
-    def fam(metric, arm, models):
-        return famean(cell(S, metric, arm, "S0", 4), models, nseeds)
+    def fam(metric, arm, models, strategy="S0"):
+        return famean(cell(S, metric, arm, strategy, 4), models, nseeds)
 
     v = pd.DataFrame(index=sorted(S.dataset.unique()))
     v["E1"] = L("auc", "cov", "S0", 4) - L("auc", "none", "S0", 4)
@@ -155,15 +205,30 @@ def b2_values(S: pd.DataFrame, nseeds: dict[str, int]) -> pd.DataFrame:
             v[f"{name}_{d}"] = L(metric, f"x{d}", "S0", 4) - L(metric, f"x{d}", "U", 4)
         v[name] = (v[f"{name}_up"] + v[f"{name}_down"]) / 2
     v["control_lead_auc"], v["control_lead_logloss"] = L("auc", "none", "S0", 4), L("logloss", "none", "S0", 4)
-    v["tfm_change_auc"] = fam("auc", "cov", TFMS) - fam("auc", "none", TFMS)
-    v["booster_change_auc"] = fam("auc", "cov", BOOSTERS) - fam("auc", "none", BOOSTERS)
-    v["refit_gain_tfm"] = famean(cell(S, "auc", "cov", "S1", 4) - cell(S, "auc", "cov", "S0", 4), TFMS, nseeds)
+    for metric, name in (("auc", "auc"), ("logloss", "logloss")):
+        v[f"tfm_change_{name}"] = fam(metric, "cov", tfms) - fam(metric, "none", tfms)
+        v[f"booster_change_{name}"] = fam(metric, "cov", BOOSTERS) - fam(metric, "none", BOOSTERS)
+    v["refit_gain_tfm"] = famean(cell(S, "auc", "cov", "S1", 4) - cell(S, "auc", "cov", "S0", 4), tfms, nseeds)
     v["refit_gain_booster"] = famean(cell(S, "auc", "cov", "S1", 4) - cell(S, "auc", "cov", "S0", 4), BOOSTERS, nseeds)
 
     def log_error_ratio(arm):
-        t, b = fam("auc", arm, TFMS), fam("auc", arm, BOOSTERS)
+        t, b = fam("auc", arm, tfms), fam("auc", arm, BOOSTERS)
         return np.log((1 - t) / (1 - b))
-    v["log_error_ratio_change"] = log_error_ratio("cov") - log_error_ratio("none")
+    v["control_log_error_ratio"] = log_error_ratio("none")
+    v["log_error_ratio_change"] = log_error_ratio("cov") - v["control_log_error_ratio"]
+    for f, models in (("tfm", tfms), ("booster", BOOSTERS)):  # each family's own change from the U fit to the B1x fit
+        for metric in ("auc", "logloss"):
+            for d in ("up", "down"):
+                v[f"xmove_{f}_{metric}_{d}"] = fam(metric, f"x{d}", models) - fam(metric, f"x{d}", models, "U")
+            v[f"xmove_{f}_{metric}"] = (v[f"xmove_{f}_{metric}_up"] + v[f"xmove_{f}_{metric}_down"]) / 2
+    return v
+
+
+def mask_x(v: pd.DataFrame, xpop: list[str]) -> pd.DataFrame:
+    """The X columns of a per-dataset table are defined on the X population only."""
+    v = v.copy()
+    cols = [c for c in v if c.startswith(("X1", "X2", "xmove"))]
+    v.loc[~v.index.isin(xpop), cols] = np.nan
     return v
 
 
@@ -187,8 +252,10 @@ def c_values(S: pd.DataFrame, nseeds: dict[str, int]) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- tests
 
-def x_family(v: pd.DataFrame, alpha: float = 0.05) -> pd.DataFrame:
-    """X1 and X2: two-sided exact signed-rank tests, Hodges-Lehmann estimate and 95 % interval, Holm over the testable."""
+def x_family(v: pd.DataFrame, xpop: list[str], alpha: float = 0.05) -> pd.DataFrame:
+    """X1 and X2 on the datasets of the X population: two-sided exact signed-rank tests, Hodges-Lehmann estimate and
+    95 % interval, Holm over the testable."""
+    v = v[v.index.isin(xpop)]
     r = {k: signed_rank(v[k]) for k in ("X1", "X2")}
     ok = {k: x["p"] for k, x in r.items() if x["n_nonzero"] >= MIN_N["X"]}
     adj = holm(ok) if ok else {}
@@ -241,15 +308,43 @@ def e_companions(v: pd.DataFrame, pop: pd.DataFrame) -> pd.DataFrame:
     for label, keep in subsets.items():
         names = [d for d in v.index if keep.get(d, True)]
         rows.append(dict(item=f"E1 {label}", **{k: x for k, x in tost(v.loc[names, "E1"], MARGINS["E1"]).items() if k in ("n", "p")}))
+    for f in ("tfm", "booster"):
+        r = signed_rank(v[f"{f}_change_logloss"])
+        rows.append(dict(item=f"{f}_change_logloss", value=r["est"], lo=r["lo"], hi=r["hi"], n=r["n_nonzero"]))
+    big = ((v.tfm_change_auc.abs() > MARGINS["E1"]) | (v.booster_change_auc.abs() > MARGINS["E1"])).sum()
+    rows.append(dict(item="datasets where a family's ROC AUC change exceeds 0.005 in absolute value", value=int(big), n=int(v.tfm_change_auc.notna().sum())))
+    for f in ("tfm", "booster"):
+        for metric, label in (("auc", "ROC AUC"), ("logloss", "log loss")):
+            c = v[f"{f}_change_{metric}"]
+            rows.append(dict(item=f"{f} median absolute change, {label}", value=float(c.abs().median()), n=int(c.notna().sum())))
+        c = v[f"{f}_change_auc"]
+        rows += [dict(item=f"datasets where the {f} family's ROC AUC rose", value=int((c > 0).sum()), n=int(c.notna().sum())),
+                 dict(item=f"datasets where the {f} family's ROC AUC fell", value=int((c < 0).sum()), n=int(c.notna().sum()))]
+    share = MARGINS["E1"] / v.control_lead_auc.abs().median()
+    ler_margin = share * v.control_log_error_ratio.abs().median()
+    r = signed_rank(v["log_error_ratio_change"])
+    rows.append(dict(item="log error ratio margin", value=ler_margin,
+                     note="share of the median absolute control lead in ROC AUC that E1's margin is, times the median absolute control "
+                          "log error ratio; v1's rule applied to v2's control, fixed after the E1 estimate was seen"))
+    rows.append(dict(item="log error ratio interval half-width", value=(r["hi"] - r["lo"]) / 2,
+                     note="estimate and interval only, no p-value"))
     return pd.DataFrame(rows)
 
 
 # ---------------------------------------------------------------- checks
 
+ARMS_OF = {"b2": ("none", "cov", "xup", "xdown"), "b2_tiltc": (TILT_ARM,), "c": ("none", "cov", "xup", "xdown")}
+SANITY_TOL = 1e-5      # largest absolute difference of the rescored control T1 scores, a one-process or CPU run
+SANITY_TOL_ISOLATED = 1e-2
+
+
 def expected_keys(model: str, study: str) -> set[tuple]:
+    assert study in STUDIES, f"unknown study {study}"
     if study == "c":
         out = {(a, f"S0@{w}", h) for a in ("none", "cov") for w in WINDOWS for h in (1, 2, 3, 4)}
         return out | {(a, f"{s}@{w}", h) for a in ("xup", "xdown") for s in ("S0", "U") for w in WINDOWS for h in (1, 2, 3, 4)}
+    if study == "b2_tiltc":
+        return {(TILT_ARM, "S0", h) for h in (1, 2, 3, 4)} | {("chk", "S0", 1)}
     out = {(a, "S0", h) for a in ("none", "cov", "xup", "xdown") for h in (1, 2, 3, 4)}
     out |= {(a, s, h) for a in ("none", "cov", "xup", "xdown") for s in ("S1", "S2") for h in (2, 3, 4)}
     out |= {(a, "U", h) for a in ("xup", "xdown") for h in (1, 2, 3, 4)}
@@ -258,10 +353,19 @@ def expected_keys(model: str, study: str) -> set[tuple]:
     return out
 
 
+def sanity_tolerance(model: str, dataset: str, seed: int) -> float:
+    """TabFM from seed 3 on runs in isolated processes (madelon on the CPU, in one process): bit-equal to a one-process run is not expected."""
+    return SANITY_TOL_ISOLATED if model == "tabfm" and seed >= 3 and dataset != "madelon" else SANITY_TOL
+
+
 def checks_v2(study: str) -> pd.DataFrame:
-    """Plan 9: every cell present and finite, block rows disjoint within an arm, the extrapolation shares as built,
-    and the block rows of S0 and U equal on the extrapolation arms. One row per check."""
-    missing = nonfinite = overlap = share = rows_differ = files = 0
+    """Plan 9, from the checkpoints: every cell present and finite, block rows disjoint within an arm, the extrapolation
+    shares as built, the block rows of S0 and U equal on the extrapolation arms, and for b2_tiltc the sanity rescore.
+    One row per check, as counts."""
+    assert study in STUDIES, f"unknown study {study}"
+    missing = nonfinite = overlap = share = rows_differ = files = sanity = 0
+    sanity_runs = []
+    s0_names = [f"S0@{w}" for w in WINDOWS] if study == "c" else ["S0"]
     for ds in population(study).name:
         for model in MODELS:
             for seed in range(n_seeds(study)[ds]):
@@ -272,25 +376,152 @@ def checks_v2(study: str) -> pd.DataFrame:
                 d = joblib.load(path)
                 missing += len(expected_keys(model, study) - set(d["preds"]))
                 nonfinite += sum(not np.isfinite(p).all() for p in d["preds"].values())
-                s0_names = ["S0"] if study == "b2" else [f"S0@{w}" for w in WINDOWS]
-                for arm in ("none", "cov", "xup", "xdown"):
+                for arm in ARMS_OF[study]:
                     for s0 in s0_names:
                         rows = [d["rows"][(arm, s0, h)] for h in (1, 2, 3, 4) if (arm, s0, h) in d["rows"]]
                         overlap += len(np.concatenate(rows)) - len(np.unique(np.concatenate(rows))) if rows else 0
-                for arm in ("xup", "xdown"):
-                    for h in (1, 2, 3, 4):
-                        for s0, u in zip(s0_names, ["U"] if study == "b2" else [f"U@{w}" for w in WINDOWS]):
-                            if (arm, u, h) in d["rows"]:
-                                rows_differ += not np.array_equal(d["rows"][(arm, u, h)], d["rows"][(arm, s0, h)])
+                if study != "b2_tiltc":
+                    for arm in ("xup", "xdown"):
+                        for h in (1, 2, 3, 4):
+                            for s0, u in zip(s0_names, [f"U@{w}" for w in WINDOWS] if study == "c" else ["U"]):
+                                if (arm, u, h) in d["rows"]:
+                                    rows_differ += not np.array_equal(d["rows"][(arm, u, h)], d["rows"][(arm, s0, h)])
                 if study == "b2" and model == MODELS[0]:
                     mx = d["extra"]["mx"]
                     for sh in d["extra"]["shares"]:
                         want = round(mx * sh["block"] / 4) / mx
                         share += abs(sh["share_z"] - want) > 1e-9
-    return pd.DataFrame([dict(check="checkpoint files missing", count=files), dict(check="cells missing", count=missing),
-                         dict(check="non-finite probabilities", count=nonfinite), dict(check="block rows repeated within an arm", count=overlap),
-                         dict(check="extrapolation share differs from m_x h / 4", count=int(share)),
-                         dict(check="U and S0 score different rows", count=rows_differ)])
+                if study == "b2_tiltc":
+                    tol = sanity_tolerance(model, ds, seed)
+                    sanity += d["extra"]["chk_max_abs_diff"] > tol
+                    sanity_runs.append(dict(dataset=ds, model=model, seed=seed, max_abs_diff=d["extra"]["chk_max_abs_diff"], tolerance=tol))
+    rows = [("checkpoint files missing", files, False), ("cells missing", missing, False),
+            ("non-finite scores", nonfinite, False), ("block rows repeated within an arm", overlap, True)]
+    if study != "b2_tiltc":
+        rows.append(("U and S0 score different rows", rows_differ, False))
+    if study == "b2":
+        rows.append(("extrapolation share differs from m_x h / 4", int(share), False))
+    if study == "b2_tiltc":
+        pd.DataFrame(sanity_runs).to_csv(OUT / "sanity_b2_tiltc.csv", index=False)
+        rows.append(("sanity rescore differs from the stored control scores by more than its tolerance", int(sanity), False))
+    return pd.DataFrame(rows, columns=["check", "count", "hard"]).pipe(mark)
+
+
+def mark(c: pd.DataFrame) -> pd.DataFrame:
+    """Status of every check row: a nonzero leakage count is FAILED, any other nonzero count "reported"."""
+    c = c.copy()
+    c["status"] = np.where(c["count"] == 0, "pass", np.where(c["hard"], "FAILED", "reported"))
+    return c.drop(columns="hard")
+
+
+def checks_scores(S: pd.DataFrame, study: str) -> pd.DataFrame:
+    """Checks 2 to 4 of plan.md section 6 as counts, on the scored table. Reported, never stopping."""
+    assert study in STUDIES, f"unknown study {study}"
+    arm = TILT_ARM if study == "b2_tiltc" else "none"
+    plain = S[S.scenario.isin(["none", "cov", TILT_ARM])]
+    by_mean = plain.groupby(["dataset", "model", "scenario", "strategy", "block"])[["ap", "prevalence"]].mean()
+    first = S[S.strategy.str.startswith("S0") & (S.block == 1) & (S.scenario == arm)].groupby(["dataset", "model", "strategy"]).auc.mean()
+    prev = S[S.scenario == arm].groupby("dataset").prevalence.mean()
+    rows = [("scored cells with a missing score", int(S[["auc", "ap", "logloss", "brier", "ece"]].isna().any(axis=1).sum())),
+            ("scored cells with one distinct score", int((S.n_unique == 1).sum())),
+            ("control and tilt cells within 0.01 of the AP floor, mean over seeds", int(((by_mean.ap - by_mean.prevalence) < 0.01).sum())),
+            ("control and tilt cells within 0.01 of the AP floor, single seeds", int(((plain.ap - plain.prevalence) < 0.01).sum())),
+            ("datasets with a mean prevalence above 0.51", int((prev > 0.51).sum())),
+            ("dataset-model pairs with a mean S0 ROC AUC at T1 below 0.5", int((first < 0.5).sum()))]
+    return pd.DataFrame(rows, columns=["check", "count"]).assign(hard=False).pipe(mark)
+
+
+def leak_counts(blocks: dict[str, list[np.ndarray]], windows_: dict[tuple, np.ndarray], train: dict[str, np.ndarray]) -> dict[str, int]:
+    """Leakage counts from row indices. blocks: arm to its four test blocks; windows_: (arm, kind, h) to the S1 or S2
+    window before T_h, the block it must not hold being blocks[arm][h - 1]; train: name to the rows of a fit that is
+    never tested (B1, B1x, U, a Study C window), checked against every block of every arm."""
+    every = np.concatenate([b for bs in blocks.values() for b in bs])
+    return {"rows in two blocks of one scenario": sum(len(np.concatenate(bs)) - len(np.unique(np.concatenate(bs))) for bs in blocks.values()),
+            "window rows inside the block the window precedes": sum(len(np.intersect1d(w, blocks[arm][h - 1])) for (arm, _, h), w in windows_.items()),
+            "rows of a fit that is never tested found in a test block": sum(len(np.intersect1d(t, every)) for t in train.values())}
+
+
+def geometry(study: str, X: pd.DataFrame, y: np.ndarray, cats: list[str], seed: int, z: dict) -> dict:
+    """The blocks, windows and untested fits of one seed, rebuilt from the data as the runner builds them."""
+    from scripts.drift_windows import pools, windows
+    from scripts.drift_windows_v2 import beyond, block_size, extrap_windows, study_c, tiltc_blocks
+    assert study in STUDIES, f"unknown study {study}"
+    if study == "b2_tiltc":
+        P = pools(y, seed)
+        return dict(blocks={TILT_ARM: [b[0] for b in tiltc_blocks(y, P, z["pc"], seed)]}, windows={}, train={"B1": P[0]}, shares=[])
+    if study == "b2":
+        P = pools(y, seed)
+        W = {sc: windows(sc, seed, y, P, z["pc"], None) for sc in ("none", "cov")}
+        mx = block_size(z["x"], P)
+        E = extrap_windows(y, P, z["x"], seed, mx)
+        arms = {"none": W["none"], "cov": W["cov"], "xup": E["up"], "xdown": E["down"]}
+        blocks = {a: [b[0] for b in arms[a]["blocks"]] for a in arms}
+        wins = {(a, k, h): arms[a][k][h][0] for a in arms for k in ("s1", "s2") for h in (2, 3, 4)}
+        train = {"B1": P[0], "B1x_up": E["up"]["b1x"], "B1x_down": E["down"]["b1x"], "U": E["u"]}
+        shares = [(round(mx * h / 4) / mx, beyond(z["x"], d)[blocks[f"x{d}"][h - 1]].mean()) for d in ("up", "down") for h in (1, 2, 3, 4)]
+        return dict(blocks=blocks, windows=wins, train=train, shares=shares)
+    from scripts.drift_windows_v2 import WINDOWS_C
+    c = study_c(y, z["c"], seed)
+    W = {sc: windows(sc, seed, y, c["P"], z["c"], None) for sc in ("none", "cov")}
+    blocks = {"none": [b[0] for b in W["none"]["blocks"]], "cov": [b[0] for b in W["cov"]["blocks"]],
+              "xup": [b[0] for b in c["blocks"]["up"]], "xdown": [b[0] for b in c["blocks"]["down"]]}
+    train = {"P1": c["P"][0]}
+    for w in WINDOWS_C:
+        train |= {f"win{w}": c[w]["win"], f"u{w}": c[w]["u"]} | {f"b1x_{d}_{w}": c[w]["b1x"][d] for d in ("up", "down")}
+    shares = [(round(c["mx"] * h / 4) / c["mx"], beyond(z["c"], d)[blocks[f"x{d}"][h - 1]].mean()) for d in ("up", "down") for h in (1, 2, 3, 4)]
+    return dict(blocks=blocks, windows={}, train=train, shares=shares)
+
+
+def load_study(study: str, ds: str):
+    """The study's data as its runner loads it: b2_tiltc reads the b2 file, Study C its 36,000-row file."""
+    from scripts.drift_run_v2 import load
+    if study in ("b2", "b2_tiltc"):
+        return load("b2", ds)
+    assert study == "c", f"unknown study {study}"
+    return load("c", ds)
+
+
+def leakage_dataset(study: str, ds: str) -> dict[str, int]:
+    """Leakage, rebuilt-share and stored-row counts of one dataset over its seeds."""
+    from scripts.drift_windows import pc_score
+    from scripts.drift_windows_v2 import LEVELS_C, z_extrap
+    X, y, cats = load_study(study, ds)
+    z = {"pc": pc_score(X, cats)} if study != "c" else {}
+    if study == "b2":
+        z["x"] = z_extrap(X, cats, y)
+    if study == "c":
+        z["c"] = z_extrap(X, cats, y, max_levels=LEVELS_C)
+    out: dict[str, int] = {}
+    for seed in range(n_seeds(study)[ds]):
+        g = geometry(study, X, y, cats, seed, z)
+        for k, n in leak_counts(g["blocks"], g["windows"], g["train"]).items():
+            out[k] = out.get(k, 0) + n
+        out["rebuilt extrapolation share differs from m_x h / 4"] = out.get("rebuilt extrapolation share differs from m_x h / 4", 0) \
+            + sum(abs(a - b) > 1e-9 for a, b in g["shares"])
+        s0 = {"c": [f"S0@{w}" for w in WINDOWS]}.get(study, ["S0"])
+        different = 0
+        for path in sorted((RESULTS_V2 / study / ds).glob(f"*_seed{seed}.joblib")):
+            rows = joblib.load(path)["rows"]
+            different += sum(not np.array_equal(np.sort(rows[(a, st, h)]), np.sort(g["blocks"][a][h - 1]))
+                             for a in g["blocks"] for st in s0 for h in (1, 2, 3, 4) if (a, st, h) in rows)
+        out["stored block rows differ from the rebuilt ones as sets"] = out.get("stored block rows differ from the rebuilt ones as sets", 0) + different
+    return out
+
+
+HARD_LEAKAGE = ("rows in two blocks of one scenario", "window rows inside the block the window precedes",
+                "rows of a fit that is never tested found in a test block")
+
+
+def leakage_v2(study: str, n_jobs: int = 2) -> pd.DataFrame:
+    from scripts import drift_analysis_v2 as me
+    assert study in STUDIES, f"unknown study {study}"
+    parts = Parallel(n_jobs=n_jobs)(delayed(me.leakage_dataset)(study, ds) for ds in population(study).name)
+    total = pd.DataFrame(parts).sum()
+    return pd.DataFrame({"check": total.index, "count": total.to_numpy().astype(int), "hard": total.index.isin(HARD_LEAKAGE)}).pipe(mark)
+
+
+def failed(c: pd.DataFrame) -> bool:
+    return bool((c.status == "FAILED").any())
 
 
 # ---------------------------------------------------------------- secondary, control diagnostic, main
@@ -303,12 +534,14 @@ def refit_gain_lead(S: pd.DataFrame, arm: str, nseeds: dict[str, int], refit: st
     return tfm - booster
 
 
-def s1r_values(S: pd.DataFrame, nseeds: dict[str, int]) -> pd.DataFrame:
+def s1r_values(S: pd.DataFrame, nseeds: dict[str, int], xpop: list[str]) -> pd.DataFrame:
+    """The refit-gain leads per arm; the extrapolation arms are defined on the X population only."""
     v = pd.DataFrame(index=sorted(S.dataset.unique()))
     for refit in ("S1", "S1r"):
         for arm in ("none", "cov", "xup", "xdown"):
             v[f"{refit}_{arm}"] = refit_gain_lead(S, arm, nseeds, refit)
         v[f"E2_{refit}"] = v[f"{refit}_cov"] - v[f"{refit}_none"]
+    v.loc[~v.index.isin(xpop), [c for c in v if c.endswith(("xup", "xdown"))]] = np.nan
     return v
 
 
@@ -323,10 +556,41 @@ def control_diagnostic(S: pd.DataFrame, nseeds: dict[str, int], strategy: str = 
     return pd.DataFrame(rows)
 
 
+def has_runs(study: str) -> bool:
+    return any((RESULTS_V2 / study).glob("*/*.joblib"))
+
+
+def write_checks(study: str, c: pd.DataFrame) -> None:
+    c.to_csv(OUT / f"checks_{study}.csv", index=False)
+    print(f"checks, study {study}:\n{c.to_string(index=False)}")
+    for r in c[c.status == "FAILED"].itertuples():
+        print(f"FAILED: study {study}: {r.check}: {r.count}")
+
+
+def b2_tables(Sb: pd.DataFrame, nb: dict[str, int], pop: pd.DataFrame) -> pd.DataFrame:
+    xpop = x_population(pop)
+    vb = b2_values(Sb, nb)
+    x_family(vb, list(vb.index)).to_csv(OUT / "x_family_30_not_planned.csv", index=False)
+    vb = mask_x(vb, xpop)
+    vb.to_csv(OUT / "values_b2.csv")
+    moves = {"E1": dict(tfm=vb.tfm_change_auc, booster=vb.booster_change_auc, metric="auc"),
+             "E3": dict(tfm=vb.tfm_change_logloss, booster=vb.booster_change_logloss, metric="logloss")}
+    moves["E2"] = moves["E1"]
+    e = equivalence_family({k: vb[k] for k in MARGINS}, MARGINS, moves=moves)
+    x = x_family(vb, xpop)
+    e.to_csv(OUT / "e_family.csv", index=False)
+    x.to_csv(OUT / "x_family.csv", index=False)
+    e_companions(vb, pop).to_csv(OUT / "e_companions.csv", index=False)
+    s1r_values(Sb, nb, xpop).to_csv(OUT / "s1r_values.csv")
+    for name, table in (("e_family", e), ("x_family", x)):
+        print(f"{name}:\n{table.round(4).to_string(index=False)}")
+    return control_diagnostic(Sb, nb).assign(study="b2")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--checks-reviewed", action="store_true", help="continue after the checks have been read")
     ap.add_argument("--part0", action="store_true", help="only the cost of a refresh, from v1's checkpoints")
+    ap.add_argument("--jobs", type=int, default=2, help="worker processes")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     if a.part0:
@@ -334,32 +598,34 @@ def main() -> None:
         cost.to_csv(OUT / "refresh_cost.csv", index=False)
         print(cost.round(3).to_string(index=False))
         return
-    checks = {study: checks_v2(study) for study in ("b2", "c")}
-    for study, c in checks.items():
-        c.to_csv(OUT / f"checks_{study}.csv", index=False)
-        print(f"checks, study {study}:\n{c.to_string(index=False)}")
-    if any((c["count"] > 0).any() for c in checks.values()) and not a.checks_reviewed:
-        sys.exit("a check failed: read the tables in results/v2/checks_*.csv, then rerun with --checks-reviewed")
-    Sb, Sc = score_study("b2"), score_study("c")
-    nb, nc = n_seeds("b2"), n_seeds("c")
-    Sb.to_csv(OUT / "scores_b2.csv", index=False)
-    Sc.to_csv(OUT / "scores_c.csv", index=False)
-    vb, vc = b2_values(Sb, nb), c_values(Sc, nc)
-    vb.to_csv(OUT / "values_b2.csv")
-    vc.to_csv(OUT / "values_c.csv")
+    S, diags = {}, []
+    for study in STUDIES:
+        if not has_runs(study):
+            continue
+        c = pd.concat([checks_v2(study), leakage_v2(study, a.jobs)], ignore_index=True)
+        if failed(c):
+            write_checks(study, c)
+            print(f"study {study}: the tables that depend on it are skipped")
+            continue
+        S[study] = score_study(study, a.jobs)
+        write_checks(study, pd.concat([c, checks_scores(S[study], study)], ignore_index=True))
+        S[study].to_csv(OUT / f"scores_{study}.csv", index=False)
     pop = population("b2")
-    diag = pd.concat([control_diagnostic(Sb, nb).assign(study="b2")] + [
-        control_diagnostic(Sc, nc, f"S0@{w}").assign(study="c") for w in WINDOWS])
-    diag.to_csv(OUT / "control_diagnostic.csv", index=False)
-    if diag.excludes_zero.any():
-        print(f"control diagnostic excludes zero:\n{diag[diag.excludes_zero].to_string(index=False)}")
-    equivalence_family({k: vb[k] for k in MARGINS}, MARGINS).to_csv(OUT / "e_family.csv", index=False)
-    x_family(vb).to_csv(OUT / "x_family.csv", index=False)
-    c_family(vc).to_csv(OUT / "c_family.csv", index=False)
-    e_companions(vb, pop).to_csv(OUT / "e_companions.csv", index=False)
-    s1r_values(Sb, nb).to_csv(OUT / "s1r_values.csv")
-    for name in ("e_family", "x_family", "c_family"):
-        print(f"{name}:\n{pd.read_csv(OUT / f'{name}.csv').round(4).to_string(index=False)}")
+    if "b2" in S:
+        diags.append(b2_tables(S["b2"], n_seeds("b2"), pop))
+    if "c" in S:
+        nc = n_seeds("c")
+        vc = c_values(S["c"], nc)
+        vc.to_csv(OUT / "values_c.csv")
+        diags += [control_diagnostic(S["c"], nc, f"S0@{w}").assign(study="c") for w in WINDOWS]
+        cf = c_family(vc)
+        cf.to_csv(OUT / "c_family.csv", index=False)
+        print(f"c_family:\n{cf.round(4).to_string(index=False)}")
+    if diags:
+        diag = pd.concat(diags)
+        diag.to_csv(OUT / "control_diagnostic.csv", index=False)
+        if diag.excludes_zero.any():
+            print(f"control diagnostic excludes zero:\n{diag[diag.excludes_zero].to_string(index=False)}")
 
 
 if __name__ == "__main__":

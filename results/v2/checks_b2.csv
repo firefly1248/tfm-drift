@@ -1,7 +1,18 @@
-check,count
-checkpoint files missing,0
-cells missing,0
-non-finite probabilities,0
-block rows repeated within an arm,0
-extrapolation share differs from m_x h / 4,0
-U and S0 score different rows,0
+check,count,status
+checkpoint files missing,0,pass
+cells missing,0,pass
+non-finite scores,0,pass
+block rows repeated within an arm,0,pass
+U and S0 score different rows,0,pass
+extrapolation share differs from m_x h / 4,0,pass
+rows in two blocks of one scenario,0,pass
+window rows inside the block the window precedes,0,pass
+rows of a fit that is never tested found in a test block,0,pass
+rebuilt extrapolation share differs from m_x h / 4,0,pass
+stored block rows differ from the rebuilt ones as sets,0,pass
+scored cells with a missing score,0,pass
+scored cells with one distinct score,43,reported
+"control and tilt cells within 0.01 of the AP floor, mean over seeds",0,pass
+"control and tilt cells within 0.01 of the AP floor, single seeds",27,reported
+datasets with a mean prevalence above 0.51,0,pass
+dataset-model pairs with a mean S0 ROC AUC at T1 below 0.5,0,pass

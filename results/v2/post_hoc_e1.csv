@@ -1,0 +1,4 @@
+item,n,est,lo,hi,p,label,note
+E1 on datasets where a family moved by more than 0.005,22,-0.000133159671546,-0.0025953515796459997,0.0024561603136234,0.898735523223877,"exploratory, post hoc",22 datasets
+Spearman of |E1| and the larger family move,30,0.47897664071190205,,,0.007410037618992878,"exploratory, post hoc",
+E1 dose slope over T1 to T4 (change per block),30,-0.0001409958292851122,-0.0007358658335061999,0.0006447847247636416,0.6554384250193834,"exploratory, post hoc",

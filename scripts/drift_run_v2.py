@@ -1,6 +1,8 @@
 """drift_run_v2.py: one model on one dataset and seed of plan_v2.md; per-block probabilities of label 1 go to
 results/runs_v2/<study>/<dataset>/<model>_seed<seed>.joblib. It reuses v1's Run, tuning and models (drift_run.py).
 
+Study `b2_tiltc`: the center tilt, S0 only, on the B2 population (run_tiltc below).
+
 Study B2 (`b2`): arms control, tilt, xup and xdown. Strategies S0 (a fit on B1, on B1x for xup and xdown),
 U (a fit on the full-range subsample of P1, scored on the xup and xdown blocks), S1, S2 and, for boosters, S1r
 (a full re-tune on every S1 window). Study C (`c`): S0 only, at three window sizes, with the tree limit of
@@ -15,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import hashlib
 import os
 import time
 from contextlib import contextmanager
@@ -38,6 +41,7 @@ from scripts.drift_windows_v2 import (
     block_size,
     extrap_windows,
     study_c,
+    tiltc_blocks,
     z_extrap,
 )
 
@@ -47,6 +51,9 @@ PILOT = ROOT / "results" / "runs_v2_pilot"
 C_ROWS = 36_000
 MAX_TREES_C = 2_000
 ARMS = {"none": None, "cov": None, "xup": "up", "xdown": "down"}
+POPULATION = {"b2": "population_b2_final.csv", "b2_tiltc": "population_b2_final.csv", "c": "population_c_final.csv"}
+CODE = ("drift_windows_v2.py", "drift_run_v2.py", "drift_queue_v2.py", "drift_run.py", "tabfm_isolated.py")
+CHECK_ROWS = 200  # rows of the stored control T1 that run_tiltc rescored as a sanity check
 
 
 class _Wide:
@@ -148,6 +155,30 @@ def run_b2(r: Run, X: pd.DataFrame, y: np.ndarray) -> None:
                 score(r, f"S1r {a} {h}", r.fit(f"S1r {a} {h}", r.params[f"S1r_{a}_{h}"], idx, lab), {(a, "S1r", h): blocks[a][h - 1]})
 
 
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def run_tiltc(r: Run, X: pd.DataFrame, y: np.ndarray) -> None:
+    """S0 on B1 with the B1 parameters of the stored b2 checkpoint, scored on the center-tilt blocks T1 to T4 and,
+    as a sanity check, on the first CHECK_ROWS rows (by index) of the stored control T1."""
+    if r.model == "tabfm":
+        r.chunk = r.chunk or v1.TABFM_CHUNK
+    stored = joblib.load(RESULTS / "b2" / r.dataset / f"{r.model}_seed{r.seed}.joblib")
+    r.params["B1"] = stored["params"]["B1"]
+    P = pools(y, r.seed)
+    blocks = tiltc_blocks(y, P, pc_score(X, r.cat_cols), r.seed)
+    key = ("none", "S0", 1)
+    order = np.argsort(stored["rows"][key])[:CHECK_ROWS]
+    check = (stored["rows"][key][order], stored["labels"][key][order])
+    wanted = {("tiltc", "S0", h): blocks[h - 1] for h in (1, 2, 3, 4)} | {("chk", "S0", 1): check}
+    score(r, "S0", r.fit("S0", r.params["B1"], P[0], y[P[0]]), wanted)
+    diff = float(np.abs(r.preds[("chk", "S0", 1)] - stored["preds"][key][order]).max())
+    r.extra = dict(chk_max_abs_diff=diff, chk_rows=len(order), amendment_sha256=sha256(ROOT / "plan_v2.md"),
+                   code_sha256={f: sha256(ROOT / "scripts" / f) for f in CODE})
+    print(f"sanity: largest absolute difference to the stored control T1 scores {diff:.2e} on {len(order)} rows", flush=True)
+
+
 def run_c(r: Run, X: pd.DataFrame, y: np.ndarray) -> None:
     z = z_extrap(X, r.cat_cols, y, max_levels=LEVELS_C)
     c = study_c(y, z, r.seed)
@@ -174,31 +205,34 @@ def run_c(r: Run, X: pd.DataFrame, y: np.ndarray) -> None:
 def save(r: Run, study: str, pilot: bool) -> Path:
     path = (PILOT if pilot else RESULTS) / study / r.dataset / f"{r.model}_seed{r.seed}.joblib"
     path.parent.mkdir(parents=True, exist_ok=True)
+    assert pilot or not path.exists(), f"{path} exists"
+    tmp = path.with_suffix(".tmp")
     joblib.dump(dict(model=r.model, dataset=r.dataset, seed=r.seed, study=study, versions=v1.VERSIONS,
                      sdb_commit=sdb.PINNED, params=r.params, preds=r.preds, rows=r.rows, labels=r.labels,
-                     times=r.times, extra=r.extra), path)
+                     times=r.times, extra=r.extra), tmp)
+    tmp.rename(path)
     return path
 
 
 def population(study: str) -> pd.DataFrame:
-    name = "population_b2_final.csv" if study == "b2" else "population_c_final.csv"
-    return pd.read_csv(ROOT / "results" / "v2" / name)
+    return pd.read_csv(ROOT / "results" / "v2" / POPULATION[study])
 
 
 def load(study: str, dataset: str):
     p = population(study).set_index("name").loc[dataset]
     if p.source == "sdb":
         X, y, cats, _ = load_sdb(dataset)
-    elif study == "b2":
+    elif study in ("b2", "b2_tiltc"):
         X, y, cats, _ = load_openml(int(p.did))
     else:
+        assert study == "c", study
         X, y, cats, _ = load_openml(int(p.did), cap=C_ROWS, stratified=True)
     return X, minority_is_one(y), cats
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("study", choices=["b2", "c"])
+    ap.add_argument("study", choices=list(POPULATION))
     ap.add_argument("model", choices=MODELS)
     ap.add_argument("dataset")
     ap.add_argument("seed", type=int)
@@ -213,7 +247,7 @@ def main() -> None:
     r.extra = {}
     if a.model == "tabfm" and os.environ.get("TABFM_ISOLATE") == "1":
         r.chunk = int(os.environ["TABFM_WORKER_ROWS"])  # rows per worker process
-    (run_b2 if a.study == "b2" else run_c)(r, X, y)
+    {"b2": run_b2, "b2_tiltc": run_tiltc, "c": run_c}[a.study](r, X, y)
     path = save(r, a.study, a.pilot)
     t = pd.DataFrame(r.times)
     kind = t.stage.str.split().str[0] + " " + t.stage.str.split().str[1]

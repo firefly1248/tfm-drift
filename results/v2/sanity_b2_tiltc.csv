@@ -1,0 +1,15 @@
+dataset,model,seed,max_abs_diff,tolerance
+ds,tabfm,0,0.0,1e-05
+ds,tabfm,1,0.0,1e-05
+ds,tabpfn35,0,0.0,1e-05
+ds,tabpfn35,1,0.0,1e-05
+ds,tabicl,0,0.0,1e-05
+ds,tabicl,1,0.0,1e-05
+ds,catboost,0,0.0,1e-05
+ds,catboost,1,0.0,1e-05
+ds,lgbm,0,0.0,1e-05
+ds,lgbm,1,0.0,1e-05
+ds,xgboost,0,0.0,1e-05
+ds,xgboost,1,0.0,1e-05
+ds,logreg,0,0.0,1e-05
+ds,logreg,1,0.0,1e-05

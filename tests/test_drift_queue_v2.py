@@ -17,3 +17,17 @@ def test_the_pilot_is_one_seed_of_five_datasets():
     q = jobs(pilot=True)
     assert len(q) == 5 * len(MODELS) and {s for *_, s in q} == {0}
     assert {d for _, _, d, _ in q} <= set(population("b2").name) | set(population("c").name)
+
+
+def test_the_center_tilt_queue_is_seed_major_on_the_gated_datasets():
+    import pandas as pd
+
+    from scripts.drift_queue_v2 import ROOT, flag
+
+    g = pd.read_csv(ROOT / "results" / "v2" / "gate_tiltc.csv")
+    ok = set(g[g.verdict == "pass"].dataset)
+    q = jobs("tiltc")
+    assert {s for s, *_ in q} == {"b2_tiltc"} and {d for _, _, d, _ in q} == ok and len(set(q)) == len(q)
+    seeds = [s for *_, s in q]
+    assert seeds == sorted(seeds)
+    assert flag(q[0]) == ("b2", q[0][1], q[0][2]) and flag(("c", "tabfm", "adult", 0)) == ("c", "tabfm", "adult")

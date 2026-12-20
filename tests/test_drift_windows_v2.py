@@ -140,3 +140,19 @@ def test_v1_gate_rows_match_the_committed_gate():
     for c in ("m", "positives", "min_class", "relabeled", "b1_minority"):
         assert (m[f"{c}_new"] == m[f"{c}_old"]).all()
     assert np.allclose(m.mean_z2_new, m.mean_z2_old, atol=1e-4)
+
+
+def test_the_center_tilt_draws_half_pools_toward_the_center(data):
+    from scripts.drift_windows_v2 import TILTC_SHIFT, tiltc_blocks
+
+    X, y = data
+    z = z_extrap(X, [], y)
+    P = pools(y, 0)
+    blocks = tiltc_blocks(y, P, z, 0)
+    for h, (idx, lab) in enumerate(blocks, start=1):
+        assert len(idx) == len(P[h]) // 2 and len(set(idx)) == len(idx) and set(idx) <= set(P[h])
+        assert (lab == y[idx]).all()
+    got = np.mean([(z[tiltc_blocks(y, pools(y, s), z, s)[3][0]] ** 2).mean() for s in range(5)])
+    assert abs(got - (1 - TILTC_SHIFT)) < 0.05
+    again = tiltc_blocks(y, P, z, 0)
+    assert all((a[0] == b[0]).all() for a, b in zip(blocks, again))
