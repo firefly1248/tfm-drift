@@ -1,0 +1,72 @@
+item,n,est,lo,hi,p,label,margin,tost_p,note,table
+K1: two-sided estimate and 95% interval,18.0,-0.002964430534695972,-0.007372724231778149,1.2485131399286864e-05,0.05385589599609375,exploratory,0.005,,,
+K1: datasets outside the margin,18.0,7.0,,,,exploratory,,,,
+K2: two-sided estimate and 95% interval,18.0,0.03232432722321753,0.009058832424666985,0.05664286496384192,1.52587890625e-05,exploratory,0.009,,,
+K2: datasets outside the margin,18.0,11.0,,,,exploratory,,,,
+"tfm family change from control to flipped, auc, T1",18.0,-0.01275997193613665,-0.01798670422569265,-0.008172364848002489,1.52587890625e-05,exploratory,,,,
+"tfm family change from control to flipped, auc, T2",18.0,-0.022229096776505197,-0.03147079812391418,-0.014232468396862874,4.57763671875e-05,exploratory,,,,
+"tfm family change from control to flipped, auc, T3",18.0,-0.033864891770850336,-0.04509655647444588,-0.02134464585784185,1.52587890625e-05,exploratory,,,,
+"tfm family change from control to flipped, auc, T4",18.0,-0.04784878374293189,-0.06327622189221038,-0.03137659251206193,7.62939453125e-06,exploratory,,,,
+"tfm family change from control to flipped, logloss, T1",18.0,0.024479960887422908,0.01382471731024032,0.04130322602432232,7.62939453125e-06,exploratory,,,,
+"tfm family change from control to flipped, logloss, T2",18.0,0.04348872945281884,0.025139862115781036,0.06617519227670217,7.62939453125e-06,exploratory,,,,
+"tfm family change from control to flipped, logloss, T3",18.0,0.05910011142211635,0.0335315062046761,0.1120303215404342,7.62939453125e-06,exploratory,,,,
+"tfm family change from control to flipped, logloss, T4",18.0,0.10003554605238127,0.053428810823846234,0.1608574305625845,7.62939453125e-06,exploratory,,,,
+datasets where the tfm family's auc moved against it by more than the K1 margin,18.0,18.0,,,,exploratory,,,,
+datasets where the tfm family's logloss moved against it by more than the K2 margin,18.0,16.0,,,,exploratory,,,,
+"booster family change from control to flipped, auc, T1",18.0,-0.012491830496742518,-0.016352564871921493,-0.007303181751318499,1.52587890625e-05,exploratory,,,,
+"booster family change from control to flipped, auc, T2",18.0,-0.020017503544372317,-0.02791508956370997,-0.011762722547478288,3.814697265625e-05,exploratory,,,,
+"booster family change from control to flipped, auc, T3",18.0,-0.027784053984400536,-0.0388991565350284,-0.01714252964405666,1.52587890625e-05,exploratory,,,,
+"booster family change from control to flipped, auc, T4",18.0,-0.04279546342204199,-0.05814666304113131,-0.029307483363612163,7.62939453125e-06,exploratory,,,,
+"booster family change from control to flipped, logloss, T1",18.0,0.015165471107968564,0.006249858185875229,0.026907624381003165,7.62939453125e-06,exploratory,,,,
+"booster family change from control to flipped, logloss, T2",18.0,0.028670055549038453,0.012162840477351944,0.0464324276731945,7.62939453125e-06,exploratory,,,,
+"booster family change from control to flipped, logloss, T3",18.0,0.04139999519704286,0.02299284301510246,0.0723598023729086,7.62939453125e-06,exploratory,,,,
+"booster family change from control to flipped, logloss, T4",18.0,0.06196447355099027,0.0394647141487596,0.10333311437828152,7.62939453125e-06,exploratory,,,,
+datasets where the booster family's auc moved against it by more than the K1 margin,18.0,18.0,,,,exploratory,,,,
+datasets where the booster family's logloss moved against it by more than the K2 margin,18.0,15.0,,,,exploratory,,,,
+K1 at T1 (dose),18.0,-0.0007060681425818394,-0.002793264685101049,0.0001244763790341219,0.088653564453125,exploratory,,,,
+K2 at T1 (dose),18.0,0.007661339528477418,0.0022229030067252853,0.022016186183615824,3.0517578125e-05,exploratory,,,,
+K1 at T2 (dose),18.0,-0.000728227617936561,-0.003467092955615758,0.000457371109709781,0.22875213623046875,exploratory,,,,
+K2 at T2 (dose),18.0,0.013807591614943354,0.00424262732911132,0.02625146101601146,1.52587890625e-05,exploratory,,,,
+K1 at T3 (dose),18.0,-0.0017161790279204836,-0.005172664993113363,0.0004959080477288103,0.16735076904296875,exploratory,,,,
+K2 at T3 (dose),18.0,0.01597885962451215,0.004652782513978715,0.03863774735862706,3.814697265625e-05,exploratory,,,,
+K1 at T4 (dose),18.0,-0.002964430534695972,-0.007372724231778149,1.2485131399286864e-05,0.05385589599609375,exploratory,,,,
+K2 at T4 (dose),18.0,0.03232432722321753,0.009058832424666985,0.05664286496384192,1.52587890625e-05,exploratory,,,,
+K1 unadjusted TOST p at 1.5 times the margin,18.0,,,,,exploratory,0.0075,0.02158355712890625,,
+K1 unadjusted TOST p at 2 times the margin,18.0,,,,,exploratory,0.01,0.004482269287109375,,
+K1 unadjusted TOST p at 3 times the margin,18.0,,,,,exploratory,0.015,0.000335693359375,,
+K1 unadjusted TOST p at 4 times the margin,18.0,,,,,exploratory,0.02,3.814697265625e-05,,
+K1 unadjusted TOST p at 6 times the margin,18.0,,,,,exploratory,0.03,7.62939453125e-06,,
+K2 unadjusted TOST p at 1.5 times the margin,18.0,,,,,exploratory,0.013499999999999998,0.8768959045410156,,
+K2 unadjusted TOST p at 2 times the margin,18.0,,,,,exploratory,0.018,0.79144287109375,,
+K2 unadjusted TOST p at 3 times the margin,18.0,,,,,exploratory,0.026999999999999996,0.6490592956542969,,
+K2 unadjusted TOST p at 4 times the margin,18.0,,,,,exploratory,0.036,0.4830589294433594,,
+K2 unadjusted TOST p at 6 times the margin,18.0,,,,,exploratory,0.05399999999999999,0.059352874755859375,,
+"T4 prevalence ratio, flipped against control, median with min as lo and max as hi",18.0,1.0064461468510766,0.928374655647383,1.2688741721854304,,exploratory,,,,
+K1 without TabFM,18.0,-0.0035203918551307556,-0.007721175031117966,-0.00021175419830971043,0.03423309326171875,exploratory,0.005,0.24753952026367188,,
+K1 tabfm against the booster family mean,18.0,-0.002495455858544271,-0.00811013188738302,0.0008950324181762337,0.15404510498046875,exploratory,,,,
+K1 tabpfn35 against the booster family mean,18.0,-0.0024964504180532976,-0.008371034271131006,-6.746893045811442e-05,0.03849029541015625,exploratory,,,,
+K1 tabicl against the booster family mean,18.0,-0.0034404926004719116,-0.007832252491193459,-0.00034593237494162654,0.03849029541015625,exploratory,,,,
+"K1 leave one out, smallest TOST p",17.0,,,,0.1217498779296875,exploratory,,,omitting churn,
+"K1 leave one out, largest TOST p",17.0,,,,0.35594940185546875,exploratory,,,omitting MiniBooNE,
+K2 without TabFM,18.0,0.02771298989610249,0.00786207317276183,0.0463925961799459,7.62939453125e-06,exploratory,0.009,0.9631576538085938,,
+K2 tabfm against the booster family mean,18.0,0.04106289139284926,0.011214274611954816,0.07957431693947314,2.288818359375e-05,exploratory,,,,
+K2 tabpfn35 against the booster family mean,18.0,0.022231965529461856,0.005485301695784539,0.04508641202219879,1.52587890625e-05,exploratory,,,,
+K2 tabicl against the booster family mean,18.0,0.029866272067895466,0.009971788880850402,0.0480918081467233,1.52587890625e-05,exploratory,,,,
+"K2 leave one out, smallest TOST p",17.0,,,,0.9601593017578125,exploratory,,,omitting Bank_Customer_Churn,
+"K2 leave one out, largest TOST p",17.0,,,,0.9883880615234375,exploratory,,,omitting E-CommereShippingData,
+"tabfm change from control to flipped, auc",18.0,-0.048205036621008335,-0.06642754513228244,-0.031695726811440006,7.62939453125e-06,exploratory,,,,per model change
+"tabfm change from control to flipped, logloss",18.0,0.11376580748657877,0.057328489900475815,0.18111999350013766,7.62939453125e-06,exploratory,,,,per model change
+"tabpfn35 change from control to flipped, auc",18.0,-0.04762324390906392,-0.06361033704766028,-0.03219579535868933,7.62939453125e-06,exploratory,,,,per model change
+"tabpfn35 change from control to flipped, logloss",18.0,0.093113521267225,0.05182017527672478,0.14694262896399002,7.62939453125e-06,exploratory,,,,per model change
+"tabicl change from control to flipped, auc",18.0,-0.045930190708666996,-0.06401937171705141,-0.03127715276381565,7.62939453125e-06,exploratory,,,,per model change
+"tabicl change from control to flipped, logloss",18.0,0.09423379105711965,0.05293933300009185,0.15210701313109656,7.62939453125e-06,exploratory,,,,per model change
+"catboost change from control to flipped, auc",18.0,-0.04598059138657251,-0.06348791481606147,-0.03094509223216424,7.62939453125e-06,exploratory,,,,per model change
+"catboost change from control to flipped, logloss",18.0,0.06906369645139726,0.03935643242416817,0.1121321566084337,7.62939453125e-06,exploratory,,,,per model change
+"lgbm change from control to flipped, auc",18.0,-0.03869023144202183,-0.053174293098596837,-0.028097230100518622,7.62939453125e-06,exploratory,,,,per model change
+"lgbm change from control to flipped, logloss",18.0,0.05906048519600801,0.03807816202347236,0.10234615616144538,7.62939453125e-06,exploratory,,,,per model change
+"xgboost change from control to flipped, auc",18.0,-0.042461067951429454,-0.0583016731439987,-0.029746329670602867,7.62939453125e-06,exploratory,,,,per model change
+"xgboost change from control to flipped, logloss",18.0,0.06020285375247697,0.04063731574286167,0.09996249776790428,7.62939453125e-06,exploratory,,,,per model change
+"logreg change from control to flipped, auc",18.0,-0.03569320802196374,-0.059550991506380935,-0.020709459720616774,0.00019073486328125,exploratory,,,,per model change
+"logreg change from control to flipped, logloss",18.0,0.04614841879532036,0.021262701911607673,0.08357720563102794,7.62939453125e-06,exploratory,,,,per model change
+"chance of at least one false rejection across the five families, Bonferroni bound",,0.25,,,,,,,no independence assumed,
+chance of at least one false rejection across the five families if independent,,0.22621906250000023,,,,,,,,
