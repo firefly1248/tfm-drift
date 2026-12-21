@@ -4,7 +4,7 @@ Finished runs (a checkpoint exists) are skipped, so a stopped queue resumes wher
 skipped and retried once at the end; 10 failures in a row stop the queue. The run's own log is in logs/runs_v2/.
 
 --pilot runs one seed of three Study B2 and two Study C datasets, all models, into results/runs_v2_pilot/, for timings only.
---only b2 or --only c leaves the other study out; --only tiltc queues the center-tilt arm (study label b2_tiltc) on the
+--only b2 or --only c leaves the other study out; --only tiltc_s1 queues the reference fits of Amendment 3 (study label b2_tiltc_s1); --only tiltc queues the center-tilt arm (study label b2_tiltc) on the
 datasets that passed results/v2/gate_tiltc.csv, seed by seed. --models restricts the models (two queues can share the
 work). --isolate-from SEED runs TabFM from that seed on in fresh processes (TABFM_ISOLATE=1, 1,000 rows per process).
 A TabFM start waits while under 8 GiB of memory is available.
@@ -51,10 +51,17 @@ def tiltc_jobs() -> list[tuple[str, str, str, int]]:
     return [("b2_tiltc", m, d, s) for s, d in order for m in MODELS]
 
 
+def tiltc_s1_jobs() -> list[tuple[str, str, str, int]]:
+    """The reference fits of Amendment 3: the pairs that have a stored b2_tiltc checkpoint, in the order of tiltc_jobs."""
+    return [("b2_tiltc_s1", m, d, s) for _, m, d, s in tiltc_jobs() if (RESULTS / "b2_tiltc" / d / f"{m}_seed{s}.joblib").exists()]
+
+
 def jobs(only: str | None = None, pilot: bool = False) -> list[tuple[str, str, str, int]]:
     """(study, model, dataset, seed) in running order."""
     if only == "tiltc":
         return tiltc_jobs()
+    if only == "tiltc_s1":
+        return tiltc_s1_jobs()
     pairs = []
     b2 = population("b2")
     c = population("c")
@@ -75,7 +82,7 @@ def done(study: str, model: str, dataset: str, seed: int, pilot: bool) -> bool:
 
 def flag(job: tuple) -> tuple[str, str, str]:
     """The (study, model, dataset) a flag names; the center-tilt arm shares the flags of b2."""
-    return ("b2" if job[0] == "b2_tiltc" else job[0], job[1], job[2])
+    return ("b2" if job[0] in ("b2_tiltc", "b2_tiltc_s1") else job[0], job[1], job[2])
 
 
 def wait_for_memory() -> None:
@@ -92,7 +99,7 @@ def night_open() -> bool:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pilot", action="store_true")
-    ap.add_argument("--only", choices=["b2", "c", "tiltc"])
+    ap.add_argument("--only", choices=["b2", "c", "tiltc", "tiltc_s1"])
     ap.add_argument("--models", nargs="*", choices=MODELS)
     ap.add_argument("--isolate-from", type=int)
     ap.add_argument("--skip", nargs="*", default=[], metavar="STUDY:MODEL:DATASET")

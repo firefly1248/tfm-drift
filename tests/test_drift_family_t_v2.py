@@ -61,6 +61,7 @@ def test_family_t_is_underpowered_below_25_datasets():
 
 def test_scoring_b2_tiltc_checkpoints_in_a_temp_folder_skips_the_sanity_rescore(tmp_path, monkeypatch):
     monkeypatch.setattr(a2, "RESULTS_V2", tmp_path)
+    monkeypatch.setattr(a2, "OUT", tmp_path)
     monkeypatch.setattr(a2, "population", lambda study: pd.DataFrame({"name": ["ds"], "seeds": [2]}))
     rng = np.random.default_rng(1)
     for m in MODELS:

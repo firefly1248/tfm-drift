@@ -24,7 +24,8 @@ MARGINS = {"E1": 0.005, "E2": 0.005, "E3": 0.009}
 MIN_N = {"X": 20, "C": 8}
 WINDOWS = (1_000, 5_000, 20_000)
 DEVICE = {"tabfm": "mps"}  # SDB's TabFM wrapper defaults to mps; every other model ran on cpu
-STUDIES = ("b2", "b2_tiltc", "c")
+STUDIES = ("b2", "b2_tiltc", "b2_tiltc_s1", "c")
+B2_STUDIES = ("b2", "b2_tiltc", "b2_tiltc_s1")
 TILT_ARM = "tiltc"
 STATE_WORDS = {"degrading": "equivalent, drift strong enough",
                "easier": "equivalent, the shift made the task easier (stability, not robustness)",
@@ -32,8 +33,8 @@ STATE_WORDS = {"degrading": "equivalent, drift strong enough",
 
 
 def population(study: str) -> pd.DataFrame:
-    """The study's datasets: b2_tiltc runs on the b2 population."""
-    if study in ("b2", "b2_tiltc"):
+    """The study's datasets: b2_tiltc and b2_tiltc_s1 run on the b2 population."""
+    if study in B2_STUDIES:
         return runner_population("b2")
     assert study == "c", f"unknown study {study}"
     return runner_population("c")
@@ -96,14 +97,16 @@ def tost(values: pd.Series, margin: float) -> dict:
     return dict(n=len(v), margin=margin, p_lower=lower, p_upper=upper, p=max(lower, upper))
 
 
-def drift_state(move_tfm: float, move_booster: float, margin: float, metric: str) -> str:
-    """The strength of the drift from each family's own change in its metric: "degrading" if one family's change is
-    beyond the margin in the harmful direction (ROC AUC down, log loss up), "easier" if none is and one is beyond
-    it the other way, otherwise "weak"."""
-    harm = [(-1 if metric == "auc" else 1) * m for m in (move_tfm, move_booster)]
-    if max(harm) > margin:
+def drift_state(tfm: dict, booster: dict, margin: float, metric: str) -> str:
+    """The strength of the drift from each family's own change in its metric, each a Hodges-Lehmann dict with the
+    95% interval: "degrading" if one family's whole interval lies beyond the margin in the harmful direction
+    (ROC AUC down, log loss up), "easier" if none does and one family's whole interval lies beyond it the other
+    way, otherwise "weak"."""
+    sign = -1 if metric == "auc" else 1
+    harm = [sorted((sign * m["lo"], sign * m["hi"])) for m in (tfm, booster)]
+    if max(lo for lo, _ in harm) > margin:
         return "degrading"
-    return "easier" if min(harm) < -margin else "weak"
+    return "easier" if min(hi for _, hi in harm) < -margin else "weak"
 
 
 def reading(holm_p: float, state: str, alpha: float = 0.05) -> str:
@@ -132,9 +135,11 @@ def equivalence_family(values: dict[str, pd.Series], margins: dict[str, float], 
                    verdict="underpowered" if r["n"] < min_n else ("equivalent" if adj[k] < alpha else "no equivalence shown"))
         if moves is not None:
             m = moves[k]
-            tfm, booster = signed_rank(m["tfm"])["est"], signed_rank(m["booster"])["est"]
+            tfm, booster = signed_rank(m["tfm"]), signed_rank(m["booster"])
             state = drift_state(tfm, booster, r["margin"], m["metric"])
-            row |= dict(family_move_tfm=tfm, family_move_booster=booster, drift_state=state, reading=reading(row["holm_p"], state, alpha))
+            row |= dict(family_move_tfm=tfm["est"], family_move_tfm_lo=tfm["lo"], family_move_tfm_hi=tfm["hi"],
+                        family_move_booster=booster["est"], family_move_booster_lo=booster["lo"], family_move_booster_hi=booster["hi"],
+                        drift_state=state, reading=reading(row["holm_p"], state, alpha))
         rows.append(row)
     return pd.DataFrame(rows)
 
@@ -165,7 +170,7 @@ def score_study(study: str, n_jobs: int = 2) -> pd.DataFrame:
 
 def n_seeds(study: str) -> dict[str, int]:
     pop = population(study)
-    if study in ("b2", "b2_tiltc"):
+    if study in B2_STUDIES:
         return dict(zip(pop.name, pop.seeds.astype(int)))
     assert study == "c", f"unknown study {study}"
     return {d: 3 for d in pop.name}
@@ -333,7 +338,7 @@ def e_companions(v: pd.DataFrame, pop: pd.DataFrame) -> pd.DataFrame:
 
 # ---------------------------------------------------------------- checks
 
-ARMS_OF = {"b2": ("none", "cov", "xup", "xdown"), "b2_tiltc": (TILT_ARM,), "c": ("none", "cov", "xup", "xdown")}
+ARMS_OF = {"b2": ("none", "cov", "xup", "xdown"), "b2_tiltc": (TILT_ARM,), "b2_tiltc_s1": (TILT_ARM,), "c": ("none", "cov", "xup", "xdown")}
 SANITY_TOL = 1e-5      # largest absolute difference of the rescored control T1 scores, a one-process or CPU run
 SANITY_TOL_ISOLATED = 1e-2
 
@@ -345,6 +350,8 @@ def expected_keys(model: str, study: str) -> set[tuple]:
         return out | {(a, f"{s}@{w}", h) for a in ("xup", "xdown") for s in ("S0", "U") for w in WINDOWS for h in (1, 2, 3, 4)}
     if study == "b2_tiltc":
         return {(TILT_ARM, "S0", h) for h in (1, 2, 3, 4)} | {("chk", "S0", 1)}
+    if study == "b2_tiltc_s1":
+        return {(TILT_ARM, "S1", h) for h in (2, 3, 4)}
     out = {(a, "S0", h) for a in ("none", "cov", "xup", "xdown") for h in (1, 2, 3, 4)}
     out |= {(a, s, h) for a in ("none", "cov", "xup", "xdown") for s in ("S1", "S2") for h in (2, 3, 4)}
     out |= {(a, "U", h) for a in ("xup", "xdown") for h in (1, 2, 3, 4)}
@@ -365,7 +372,7 @@ def checks_v2(study: str) -> pd.DataFrame:
     assert study in STUDIES, f"unknown study {study}"
     missing = nonfinite = overlap = share = rows_differ = files = sanity = 0
     sanity_runs = []
-    s0_names = [f"S0@{w}" for w in WINDOWS] if study == "c" else ["S0"]
+    s0_names = [f"S0@{w}" for w in WINDOWS] if study == "c" else ["S1"] if study == "b2_tiltc_s1" else ["S0"]
     for ds in population(study).name:
         for model in MODELS:
             for seed in range(n_seeds(study)[ds]):
@@ -380,7 +387,7 @@ def checks_v2(study: str) -> pd.DataFrame:
                     for s0 in s0_names:
                         rows = [d["rows"][(arm, s0, h)] for h in (1, 2, 3, 4) if (arm, s0, h) in d["rows"]]
                         overlap += len(np.concatenate(rows)) - len(np.unique(np.concatenate(rows))) if rows else 0
-                if study != "b2_tiltc":
+                if study in ("b2", "c"):
                     for arm in ("xup", "xdown"):
                         for h in (1, 2, 3, 4):
                             for s0, u in zip(s0_names, [f"U@{w}" for w in WINDOWS] if study == "c" else ["U"]):
@@ -397,7 +404,7 @@ def checks_v2(study: str) -> pd.DataFrame:
                     sanity_runs.append(dict(dataset=ds, model=model, seed=seed, max_abs_diff=d["extra"]["chk_max_abs_diff"], tolerance=tol))
     rows = [("checkpoint files missing", files, False), ("cells missing", missing, False),
             ("non-finite scores", nonfinite, False), ("block rows repeated within an arm", overlap, True)]
-    if study != "b2_tiltc":
+    if study in ("b2", "c"):
         rows.append(("U and S0 score different rows", rows_differ, False))
     if study == "b2":
         rows.append(("extrapolation share differs from m_x h / 4", int(share), False))
@@ -417,7 +424,7 @@ def mark(c: pd.DataFrame) -> pd.DataFrame:
 def checks_scores(S: pd.DataFrame, study: str) -> pd.DataFrame:
     """Checks 2 to 4 of plan.md section 6 as counts, on the scored table. Reported, never stopping."""
     assert study in STUDIES, f"unknown study {study}"
-    arm = TILT_ARM if study == "b2_tiltc" else "none"
+    arm = TILT_ARM if study in ("b2_tiltc", "b2_tiltc_s1") else "none"
     plain = S[S.scenario.isin(["none", "cov", TILT_ARM])]
     by_mean = plain.groupby(["dataset", "model", "scenario", "strategy", "block"])[["ap", "prevalence"]].mean()
     first = S[S.strategy.str.startswith("S0") & (S.block == 1) & (S.scenario == arm)].groupby(["dataset", "model", "strategy"]).auc.mean()
@@ -449,6 +456,12 @@ def geometry(study: str, X: pd.DataFrame, y: np.ndarray, cats: list[str], seed: 
     if study == "b2_tiltc":
         P = pools(y, seed)
         return dict(blocks={TILT_ARM: [b[0] for b in tiltc_blocks(y, P, z["pc"], seed)]}, windows={}, train={"B1": P[0]}, shares=[])
+    if study == "b2_tiltc_s1":
+        from scripts.drift_windows import s1_window, t0
+        P = pools(y, seed)
+        tb = tiltc_blocks(y, P, z["pc"], seed)
+        wins = {(TILT_ARM, "s1", h): s1_window(h, tb, t0(P, seed), y)[0] for h in (2, 3, 4)}
+        return dict(blocks={TILT_ARM: [b[0] for b in tb]}, windows=wins, train={"B1": P[0]}, shares=[])
     if study == "b2":
         P = pools(y, seed)
         W = {sc: windows(sc, seed, y, P, z["pc"], None) for sc in ("none", "cov")}
@@ -475,7 +488,7 @@ def geometry(study: str, X: pd.DataFrame, y: np.ndarray, cats: list[str], seed: 
 def load_study(study: str, ds: str):
     """The study's data as its runner loads it: b2_tiltc reads the b2 file, Study C its 36,000-row file."""
     from scripts.drift_run_v2 import load
-    if study in ("b2", "b2_tiltc"):
+    if study in B2_STUDIES:
         return load("b2", ds)
     assert study == "c", f"unknown study {study}"
     return load("c", ds)
@@ -498,7 +511,7 @@ def leakage_dataset(study: str, ds: str) -> dict[str, int]:
             out[k] = out.get(k, 0) + n
         out["rebuilt extrapolation share differs from m_x h / 4"] = out.get("rebuilt extrapolation share differs from m_x h / 4", 0) \
             + sum(abs(a - b) > 1e-9 for a, b in g["shares"])
-        s0 = {"c": [f"S0@{w}" for w in WINDOWS]}.get(study, ["S0"])
+        s0 = {"c": [f"S0@{w}" for w in WINDOWS], "b2_tiltc_s1": ["S1"]}.get(study, ["S0"])
         different = 0
         for path in sorted((RESULTS_V2 / study / ds).glob(f"*_seed{seed}.joblib")):
             rows = joblib.load(path)["rows"]

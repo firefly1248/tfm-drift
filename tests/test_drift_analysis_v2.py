@@ -155,11 +155,15 @@ def test_drift_state_and_reading_are_sign_aware():
     import numpy as np
 
     from scripts.drift_analysis_v2 import STATE_WORDS, drift_state, reading
-    assert drift_state(-0.006, 0.001, 0.005, "auc") == "degrading"
-    assert drift_state(0.006, 0.001, 0.005, "auc") == "easier"
-    assert drift_state(0.003, -0.002, 0.005, "auc") == "weak"
-    assert drift_state(0.0, 0.01, 0.009, "logloss") == "degrading" and drift_state(0.0, -0.01, 0.009, "logloss") == "easier"
-    assert drift_state(-0.006, 0.006, 0.005, "auc") == "degrading"
+    def mv(est, half=0.001):
+        return dict(est=est, lo=est - half, hi=est + half)
+    assert drift_state(mv(-0.007), mv(0.001), 0.005, "auc") == "degrading"
+    assert drift_state(mv(-0.006), mv(0.001), 0.005, "auc") == "weak"
+    assert drift_state(mv(0.007), mv(0.001), 0.005, "auc") == "easier"
+    assert drift_state(mv(0.003), mv(-0.002), 0.005, "auc") == "weak"
+    assert drift_state(mv(0.0), mv(0.011), 0.009, "logloss") == "degrading" and drift_state(mv(0.0), mv(-0.011), 0.009, "logloss") == "easier"
+    assert drift_state(mv(0.0), mv(0.0095), 0.009, "logloss") == "weak"
+    assert drift_state(mv(-0.007), mv(0.007), 0.005, "auc") == "degrading"
     assert reading(0.2, "degrading") == "no equivalence shown at this margin"
     assert reading(0.01, "easier") == STATE_WORDS["easier"] and reading(0.01, "weak") == STATE_WORDS["weak"]
     assert reading(np.nan, "weak") == "underpowered"
@@ -204,6 +208,7 @@ def test_checks_of_b2_tiltc_count_the_sanity_rescore(tmp_path, monkeypatch):
     from scripts import drift_analysis_v2 as a2
     from scripts.drift_run import MODELS
     monkeypatch.setattr(a2, "RESULTS_V2", tmp_path)
+    monkeypatch.setattr(a2, "OUT", tmp_path)
     monkeypatch.setattr(a2, "population", lambda study: pd.DataFrame({"name": ["ds"], "seeds": [4]}))
     for m in MODELS:
         for seed in range(4):

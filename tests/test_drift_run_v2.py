@@ -104,6 +104,6 @@ def test_every_study_label_has_a_population_and_an_unknown_one_fails():
 
     assert set(population("b2").name) == set(population("b2_tiltc").name)
     assert set(population("c").name) != set(population("b2").name)
-    assert set(POPULATION) == {"b2", "b2_tiltc", "c"}
+    assert set(POPULATION) == {"b2", "b2_tiltc", "b2_tiltc_s1", "c"}
     with pytest.raises(KeyError):
         population("tilt2")

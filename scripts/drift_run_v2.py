@@ -2,6 +2,7 @@
 results/runs_v2/<study>/<dataset>/<model>_seed<seed>.joblib. It reuses v1's Run, tuning and models (drift_run.py).
 
 Study `b2_tiltc`: the center tilt, S0 only, on the B2 population (run_tiltc below).
+Study `b2_tiltc_s1`: the sliding refit S1 under the center tilt, the reference of plan_v2.md Amendment 3 (run_tiltc_s1).
 
 Study B2 (`b2`): arms control, tilt, xup and xdown. Strategies S0 (a fit on B1, on B1x for xup and xdown),
 U (a fit on the full-range subsample of P1, scored on the xup and xdown blocks), S1, S2 and, for boosters, S1r
@@ -33,7 +34,7 @@ import sdb
 from scripts import drift_run as v1
 from scripts.drift_data_v2 import load_openml, load_sdb
 from scripts.drift_run import BOOSTERS, MODELS, TFMS, Run, check_versions
-from scripts.drift_windows import minority_is_one, pc_score, pools, windows
+from scripts.drift_windows import minority_is_one, pc_score, pools, s1_window, t0, windows
 from scripts.drift_windows_v2 import (
     LEVELS_C,
     WINDOWS_C,
@@ -51,8 +52,10 @@ PILOT = ROOT / "results" / "runs_v2_pilot"
 C_ROWS = 36_000
 MAX_TREES_C = 2_000
 ARMS = {"none": None, "cov": None, "xup": "up", "xdown": "down"}
-POPULATION = {"b2": "population_b2_final.csv", "b2_tiltc": "population_b2_final.csv", "c": "population_c_final.csv"}
+POPULATION = {"b2": "population_b2_final.csv", "b2_tiltc": "population_b2_final.csv", "b2_tiltc_s1": "population_b2_final.csv",
+              "c": "population_c_final.csv"}
 CODE = ("drift_windows_v2.py", "drift_run_v2.py", "drift_queue_v2.py", "drift_run.py", "tabfm_isolated.py")
+TILTC_S1_HS = tuple(int(h) for h in os.environ.get("TILTC_S1_HS", "2,3,4").split(","))  # budget cut 1 of Amendment 3 keeps h = 4 only
 CHECK_ROWS = 200  # rows of the stored control T1 that run_tiltc rescored as a sanity check
 
 
@@ -179,6 +182,24 @@ def run_tiltc(r: Run, X: pd.DataFrame, y: np.ndarray) -> None:
     print(f"sanity: largest absolute difference to the stored control T1 scores {diff:.2e} on {len(order)} rows", flush=True)
 
 
+def run_tiltc_s1(r: Run, X: pd.DataFrame, y: np.ndarray) -> None:
+    """S1 under the center tilt: for h in TILTC_S1_HS a fit with the B1 parameters of the stored b2 checkpoint on the
+    two preceding tiltc blocks, scored on block h. The blocks must equal the rows the b2_tiltc checkpoint stored."""
+    if r.model == "tabfm":
+        r.chunk = r.chunk or v1.TABFM_CHUNK
+    r.params["B1"] = joblib.load(RESULTS / "b2" / r.dataset / f"{r.model}_seed{r.seed}.joblib")["params"]["B1"]
+    tiltc = joblib.load(RESULTS / "b2_tiltc" / r.dataset / f"{r.model}_seed{r.seed}.joblib")
+    P = pools(y, r.seed)
+    blocks = tiltc_blocks(y, P, pc_score(X, r.cat_cols), r.seed)
+    for h in (1, 2, 3, 4):
+        assert np.array_equal(blocks[h - 1][0], tiltc["rows"][("tiltc", "S0", h)]), f"tiltc block {h} differs from the stored rows"
+    half_b1 = t0(P, r.seed)
+    for h in TILTC_S1_HS:
+        idx, lab = s1_window(h, blocks, half_b1, y)
+        score(r, f"S1 tiltc {h}", r.fit(f"S1 tiltc {h}", r.params["B1"], idx, lab), {("tiltc", "S1", h): blocks[h - 1]})
+    r.extra = dict(amendment_sha256=sha256(ROOT / "plan_v2.md"), code_sha256={f: sha256(ROOT / "scripts" / f) for f in CODE})
+
+
 def run_c(r: Run, X: pd.DataFrame, y: np.ndarray) -> None:
     z = z_extrap(X, r.cat_cols, y, max_levels=LEVELS_C)
     c = study_c(y, z, r.seed)
@@ -222,7 +243,7 @@ def load(study: str, dataset: str):
     p = population(study).set_index("name").loc[dataset]
     if p.source == "sdb":
         X, y, cats, _ = load_sdb(dataset)
-    elif study in ("b2", "b2_tiltc"):
+    elif study in ("b2", "b2_tiltc", "b2_tiltc_s1"):
         X, y, cats, _ = load_openml(int(p.did))
     else:
         assert study == "c", study
@@ -247,7 +268,7 @@ def main() -> None:
     r.extra = {}
     if a.model == "tabfm" and os.environ.get("TABFM_ISOLATE") == "1":
         r.chunk = int(os.environ["TABFM_WORKER_ROWS"])  # rows per worker process
-    {"b2": run_b2, "b2_tiltc": run_tiltc, "c": run_c}[a.study](r, X, y)
+    {"b2": run_b2, "b2_tiltc": run_tiltc, "b2_tiltc_s1": run_tiltc_s1, "c": run_c}[a.study](r, X, y)
     path = save(r, a.study, a.pilot)
     t = pd.DataFrame(r.times)
     kind = t.stage.str.split().str[0] + " " + t.stage.str.split().str[1]

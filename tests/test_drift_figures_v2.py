@@ -23,7 +23,7 @@ def check(out: Path, n: int = 5) -> None:
 
 def test_figures_on_existing_tables(tmp_path):
     f.main(f.V2, tmp_path)
-    check(tmp_path)
+    check(tmp_path, 6 if (f.V2 / "tc_reference.csv").exists() else 5)
 
 
 def test_family_t_rows(tmp_path):

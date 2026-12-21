@@ -31,3 +31,13 @@ def test_the_center_tilt_queue_is_seed_major_on_the_gated_datasets():
     seeds = [s for *_, s in q]
     assert seeds == sorted(seeds)
     assert flag(q[0]) == ("b2", q[0][1], q[0][2]) and flag(("c", "tabfm", "adult", 0)) == ("c", "tabfm", "adult")
+
+
+def test_the_reference_queue_holds_exactly_the_pairs_with_a_stored_tiltc_checkpoint():
+    from scripts.drift_queue_v2 import RESULTS, flag
+
+    q = jobs("tiltc_s1")
+    stored = {(m, d, s) for m, d, s in ((p.stem.rsplit("_seed", 1)[0], p.parent.name, int(p.stem.rsplit("_seed", 1)[1]))
+                                         for p in (RESULTS / "b2_tiltc").glob("*/*.joblib"))}
+    assert {s for s, *_ in q} == {"b2_tiltc_s1"} and {(m, d, s) for _, m, d, s in q} == stored and len(set(q)) == len(q)
+    assert flag(q[0]) == ("b2", q[0][1], q[0][2])

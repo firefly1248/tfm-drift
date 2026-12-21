@@ -1,4 +1,4 @@
-"""drift_figures_v2.py: figures 1 to 5 of the v2 deliverables, drawn from results/v2/*.csv.
+"""drift_figures_v2.py: figures 1 to 6 of the v2 deliverables, drawn from results/v2/*.csv.
 
 Every figure is 1200 by 1200 px with text of at least 36 px. Log loss quantities are flipped (sign changed) so that
 a positive value favors TFMs or a better fit on every axis. Family T rows (E1t, E3t, tiltc) appear in figures 1
@@ -233,10 +233,34 @@ def fig5_e1_strip(tab: Path, out: Path) -> None:
     save(fig, out, "fig5_e1_per_dataset")
 
 
+def fig6_tiltc_reference(tab: Path, out: Path) -> None:
+    """Amendment 3: the fall of each family's ROC AUC under tiltc at T4 for the B1 model (S0) and for the refit on tiltc
+    blocks (S1), and their difference, the recovery. Filled circles are TFMs, open squares boosters."""
+    r = pd.read_csv(tab / "tc_reference.csv")
+    r = r[(r.metric == "auc") & (r.h == 4) & r.group.isin(["tfm", "booster"])].set_index(["quantity", "group"])
+    fig, ax = fig_axes()
+    rows = [("fall_S0", "S0 fall"), ("fall_S1", "S1 fall"), ("recovery", "recovery")]
+    for i, (q, label) in enumerate(rows):
+        for g, dy, color, filled, marker in (("tfm", 0.17, TFM, True, "o"), ("booster", -0.17, BOOSTER, False, "s")):
+            v, y = r.loc[(q, g)], len(rows) - 1 - i + dy
+            ax.plot([v.lo, v.hi], [y, y], color=color, lw=2.5, zorder=3, solid_capstyle="butt")
+            ax.scatter([v.est], [y], s=110, marker=marker, facecolor=color if filled else SURFACE, edgecolor=color, linewidth=2, zorder=4)
+    ax.axvline(0, color=INK, lw=1)
+    ax.set_yticks(range(len(rows)), [label for _, label in rows][::-1])
+    ax.set_ylim(-0.6, len(rows) - 0.4)
+    ax.annotate("TFMs", (r.loc[("fall_S0", "tfm")].hi, 2.17), xytext=(8, 0), textcoords="offset points", va="center", color=TFM)
+    ax.annotate("boosters", (r.loc[("fall_S0", "booster")].hi, 1.83), xytext=(8, 0), textcoords="offset points", va="center", color=BOOSTER)
+    ax.xaxis.set_major_locator(plt.MaxNLocator(4))
+    ax.set_xlabel("ROC AUC at T4, tiltc minus control\n(right: less harm; bars 95 % intervals)")
+    save(fig, out, "fig6_tiltc_reference")
+
+
 def main(tab: Path = V2, out: Path | None = None) -> None:
     out = out or tab / "figures"
     for f in (fig1_estimates, fig2_window, fig3_extrapolation, fig4_family_changes, fig5_e1_strip):
         f(tab, out)
+    if (tab / "tc_reference.csv").exists():
+        fig6_tiltc_reference(tab, out)
 
 
 if __name__ == "__main__":
